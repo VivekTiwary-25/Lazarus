@@ -105,16 +105,16 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 5
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 21:05:13)
-- **Reason:** boss PC vivek-pc down (2m ago)
+- **Epoch:** 6
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 21:09:52)
+- **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (1)
-- `t261211-2102-e216` (utkarsh-pc/codex-terra): Draft DEMO_RUNBOOK
-
-### Queued / Running (4)
+### Waiting for Review (3)
 - `t261211-2101-3cc3` (utkarsh-pc/codex-luna): smoke_e2e_core update
+- `t261211-2102-e216` (utkarsh-pc/codex-terra): Draft DEMO_RUNBOOK
+- `t261211-2103-913b` (utkarsh-pc/codex-luna): App: Ensure `ClipRecordingStore` Always Writes Explicit Metadata Defaults (`encodeDefaults = true`)
+
+### Queued / Running (2)
 - `t261211-2101-f5e9` (vivek-pc/codex-sol): HI/KN seed sentence templates
 - `t261211-2102-4973` (vivek-pc/codex-terra): Core-VSR: Add Idempotent `clearSeedExemplars` & `pretrainedModelLabel` for Safe Re-Enrollment
-- `t261211-2103-913b` (utkarsh-pc/codex-luna): App: Ensure `ClipRecordingStore` Always Writes Explicit Metadata Defaults (`encodeDefaults = true`)
