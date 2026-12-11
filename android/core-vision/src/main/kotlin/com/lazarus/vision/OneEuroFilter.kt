@@ -19,19 +19,28 @@ class OneEuroFilter(
 
     fun filter(timeMs: Long, value: Double): Double {
         val previous = lastMs
-        if (previous == null || timeMs <= previous || !value.isFinite()) {
-            if (value.isFinite()) {
-                lastMs = timeMs
-                lastValue = value
-                lastDerivative = 0.0
-            }
-            return lastValue
+        if (!value.isFinite()) return lastValue
+        if (previous == null) {
+            lastMs = timeMs
+            lastValue = value
+            return value
         }
-        val dt = (timeMs - previous) / 1000.0
+        if (timeMs <= previous) return lastValue
+        val dt = (timeMs.toDouble() - previous.toDouble()) / 1000.0
+        if (dt <= 0.0) return lastValue
+        if (dt > 60.0) {
+            lastMs = timeMs
+            lastValue = value
+            lastDerivative = 0.0
+            return value
+        }
         val derivative = (value - lastValue) / dt
-        lastDerivative += alpha(derivativeCutoffHz, dt) * (derivative - lastDerivative)
-        val cutoff = minCutoffHz + beta * abs(lastDerivative)
-        lastValue += alpha(cutoff, dt) * (value - lastValue)
+        val nextDerivative = lastDerivative + alpha(derivativeCutoffHz, dt) * (derivative - lastDerivative)
+        val cutoff = minCutoffHz + beta * abs(nextDerivative)
+        val nextValue = lastValue + alpha(cutoff, dt) * (value - lastValue)
+        if (!nextDerivative.isFinite() || !nextValue.isFinite()) return lastValue
+        lastDerivative = nextDerivative
+        lastValue = nextValue
         lastMs = timeMs
         return lastValue
     }
