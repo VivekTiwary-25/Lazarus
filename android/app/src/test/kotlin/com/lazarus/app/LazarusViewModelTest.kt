@@ -1,5 +1,7 @@
 package com.lazarus.app
 
+import com.lazarus.app.data.CalibrationProfileStore
+import com.lazarus.app.data.GazeTelemetryLogger
 import com.lazarus.app.data.VocabRepository
 import com.lazarus.contracts.CalibrationStep
 import com.lazarus.contracts.CapturedClip
@@ -26,6 +28,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.nio.file.Files
 
 /**
  * Host-JVM tests for [LazarusStateController]. The fake engine never suspends and the scope
@@ -97,13 +100,18 @@ class LazarusViewModelTest {
         scope.cancel()
     }
 
-    private fun newController(notSureMs: Long = LazarusStateController.NOT_SURE_DISPLAY_MS) =
-        LazarusStateController(
-            vsrEngine = engine,
-            onSpeak = { text, locale, id -> spoken += Spoken(text, locale, id) },
-            scope = scope,
-            notSureDisplayMs = notSureMs,
-        )
+    private fun newController(
+        notSureMs: Long = LazarusStateController.NOT_SURE_DISPLAY_MS,
+        store: CalibrationProfileStore? = null,
+        logger: GazeTelemetryLogger = GazeTelemetryLogger(),
+    ) = LazarusStateController(
+        vsrEngine = engine,
+        onSpeak = { text, locale, id -> spoken += Spoken(text, locale, id) },
+        scope = scope,
+        notSureDisplayMs = notSureMs,
+        calibrationStore = store,
+        gazeLogger = logger,
+    )
 
     private val ui get() = controller.uiState.value
 
@@ -539,6 +547,166 @@ class LazarusViewModelTest {
         assertFalse(ui.canUndo)
         controller.onEvent(LazarusEvent.SpeakRequested)
         assertTrue(spoken.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ calibration persistence
+
+    private fun withTempStore(block: (CalibrationProfileStore) -> Unit) {
+        val dir = Files.createTempDirectory("lazarus-calib-test").toFile()
+        try {
+            block(CalibrationProfileStore(dir))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun runValidCalibration() {
+        val start = ts
+        feed(4700, stopWhen = { ui.fsmState != LazarusFsmState.CALIBRATING }) {
+            val elapsed = ts - start
+            when {
+                elapsed < 1500 -> center
+                elapsed < 3000 -> gaze(iris = -0.8f, lookLeft = 0.8f)
+                else -> gaze(iris = 0.8f, lookRight = 0.8f)
+            }
+        }
+    }
+
+    @Test
+    fun calibrationCompletionSavesAndNewControllerStartsListeningCalibrated() = withTempStore { store ->
+        controller = newController(store = store)
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+        assertFalse(controller.isGazeCalibrated.value)
+        assertNull(store.load("vivek"))
+
+        runValidCalibration()
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertTrue(controller.isGazeCalibrated.value)
+        val saved = store.load("vivek")
+        assertNotNull("valid calibration must be persisted", saved)
+
+        val restarted = newController(store = store)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, restarted.uiState.value.fsmState)
+        assertEquals(CalibrationStep.COMPLETE, restarted.uiState.value.calibrationStep)
+        assertEquals(1f, restarted.uiState.value.calibrationProgress, 0f)
+        assertTrue(restarted.isGazeCalibrated.value)
+    }
+
+    @Test
+    fun calibrationCompletedEventPersistsAndSkipDoesNotMarkCalibrated() = withTempStore { store ->
+        controller = newController(store = store)
+        val profile = com.lazarus.contracts.GazeCalibrationProfile(
+            centerBaseline = 0.1f,
+            leftThreshold = -0.3f,
+            rightThreshold = 0.5f,
+            upThreshold = 0.6f,
+            dwellDurationMs = 750L,
+            centerSettleGraceMs = 900L,
+        )
+        controller.onEvent(LazarusEvent.CalibrationCompleted(profile))
+        assertTrue(controller.isGazeCalibrated.value)
+        assertEquals(profile, store.load("vivek"))
+
+        controller.skipCalibration()
+        assertFalse(controller.isGazeCalibrated.value)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+    }
+
+    @Test
+    fun skipCalibrationWithStoreSavesNothingAndStaysUncalibrated() = withTempStore { store ->
+        controller = newController(store = store)
+        controller.skipCalibration()
+        assertFalse(controller.isGazeCalibrated.value)
+        assertNull(store.load("vivek"))
+    }
+
+    @Test
+    fun withoutStoreStartsCalibratingAndUncalibrated() {
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+        assertFalse(controller.isGazeCalibrated.value)
+    }
+
+    // ------------------------------------------------------------------ gaze telemetry logging
+
+    @Test
+    fun gazeConfirmationEmitsLazarusGazeLineWithCenterArmed() {
+        val lines = mutableListOf<String>()
+        controller = newController(logger = GazeTelemetryLogger { tag, msg ->
+            assertEquals("LAZARUS_GAZE", tag)
+            lines += msg
+        })
+        readyToListen()
+        showCandidates()
+        pickByGaze { center }
+
+        assertEquals(listOf("water"), ui.sentenceWords)
+        assertEquals(1, lines.size)
+        val regex = Regex("""LAZARUS_GAZE confirm zone=CENTER elapsedMs=\d+ centerArmed=true""")
+        assertTrue("unexpected line: ${lines[0]}", regex.matches(lines[0]))
+    }
+
+    @Test
+    fun gazeLoggerOnlyObservesWhileGazeConfirming() {
+        val lines = mutableListOf<String>()
+        controller = newController(logger = GazeTelemetryLogger { _, msg -> lines += msg })
+        readyToListen()
+        feed(2000) { left }
+        assertTrue(lines.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ latency
+
+    @Test
+    fun lastPredictionLatencyStartsNullAndRecordsRealLatency() {
+        assertNull(controller.lastPredictionLatencyMs.value)
+        readyToListen()
+        assertNull(controller.lastPredictionLatencyMs.value)
+
+        engine.nextResult = VsrPredictionResult.Candidates(
+            top3 = candidates("water").top3, latencyMs = 87L,
+            clipEmbedding = FloatArray(768), clipArticulatory = FloatArray(30 * 128),
+        )
+        controller.onClipCaptured(clip())
+        assertEquals(87L, controller.lastPredictionLatencyMs.value)
+
+        controller.onEvent(LazarusEvent.RetryRequested)
+        engine.nextResult = VsrPredictionResult.NotSure("LOW_SIMILARITY", 0.2f, 42L)
+        controller.onClipCaptured(clip())
+        assertEquals(42L, controller.lastPredictionLatencyMs.value)
+    }
+
+    @Test
+    fun engineFailureDoesNotFabricateLatency() {
+        val failing = object : WordVsrEngine by engine {
+            override suspend fun predict(clip: CapturedClip, prevWords: List<String>): VsrPredictionResult =
+                throw IllegalStateException("boom")
+        }
+        controller = LazarusStateController(
+            vsrEngine = failing,
+            onSpeak = { _, _, _ -> },
+            scope = scope,
+        )
+        controller.skipCalibration()
+        controller.onClipCaptured(clip())
+        assertEquals("ENGINE_ERROR", ui.notSureReason)
+        assertNull(controller.lastPredictionLatencyMs.value)
+    }
+
+    // ------------------------------------------------------------------ dismissNotSure
+
+    @Test
+    fun dismissNotSureClearsReason() {
+        readyToListen()
+        engine.nextResult = VsrPredictionResult.NotSure("LOW_SIMILARITY", 0.2f, 12L)
+        controller.onClipCaptured(clip())
+        assertEquals("LOW_SIMILARITY", ui.notSureReason)
+
+        controller.dismissNotSure()
+        assertNull(ui.notSureReason)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+
+        controller.dismissNotSure() // idempotent no-op
+        assertNull(ui.notSureReason)
     }
 
     companion object {
