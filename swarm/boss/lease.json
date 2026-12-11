@@ -2,7 +2,9 @@
   "epoch": 1,
   "boss": "vivek-pc/claude",
   "backup_order": [
-    "vivek-pc/claude"
+    "vivek-pc/claude",
+    "utkarsh-pc/claude",
+    "utkarsh-pc/codex-sol"
   ],
   "since": 1796964800.7291892,
   "switched_by": "default",

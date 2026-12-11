@@ -3,7 +3,9 @@
     "machine": "vivek-pc",
     "agent": "claude",
     "backup_order": [
-      "vivek-pc/claude"
+      "vivek-pc/claude",
+      "utkarsh-pc/claude",
+      "utkarsh-pc/codex-sol"
     ],
     "note": "Primary boss + ordered backup bosses. Managed deterministically via swarm/boss/lease.json."
   },
