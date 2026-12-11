@@ -49,7 +49,7 @@ def evaluate(recordings, max_k=5, onnx=None, user=None):
     limit = min(max_k, max_reps)
     templates = {w: [resample_b(c["art"]) for c in clips[:limit]] for w, clips in grouped.items()}
     test_b = [resample_b(c["art"]) for c in test]
-    # Compute each test/train pair once; later k values use prefixes only.
+    # Compute each pair once; [:k] keeps every word, using fewer takes when necessary.
     similarities = [{w: [dtw_similarity(query, t) for t in templates[w]] for w in words}
                     for query in test_b]
     if session is not None:
@@ -69,7 +69,7 @@ def evaluate(recordings, max_k=5, onnx=None, user=None):
                 a = test_a[i]
                 a_scores = np.array([0.6 * float(prototypes[w] @ a) +
                                      0.4 * float(np.max(enrolled_a[w] @ a)) for w in words])
-                scores.update(engine_a=a_scores, hybrid=0.65 * zscore(a_scores) + 0.35 * zscore(b_scores))
+                scores.update(engine_a=a_scores, hybrid=0.80 * zscore(a_scores) + 0.20 * zscore(b_scores))
             target = words.index(clip["meta"]["word_id"])
             for name, values in scores.items():
                 order = np.argsort(-values, kind="stable")
@@ -103,7 +103,7 @@ def markdown(report):
     if report["status"] != "tested":
         lines.append(report["reason"])
     for name, result in report["engines"].items():
-        lines += ["", f"## {name}", "", "| Takes | Top-1 | Top-3 | Mean true rank |",
+        lines += ["", f"## {name}", "", "| Up to takes / word | Top-1 | Top-3 | Mean true rank |",
                   "|---:|---:|---:|---:|"]
         for row in result["curve"]:
             lines.append(f"| {row['k']} | {row['top1_accuracy']:.1%} | {row['top3_recall']:.1%} | {row['mean_true_rank']:.2f} |")

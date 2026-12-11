@@ -28,6 +28,19 @@ def dataset():
             "test": [clip("test", "alpha", 1, 0), clip("test", "beta", 1, 1)], "oov": []}
 
 
+class FakeSession:
+    """Synthetic embeddings only; no model inference or phone measurements."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def run(self, outputs, inputs):
+        pixel = (float(inputs["video"].flat[0]) * 0.165 + 0.421) * 255
+        value = np.zeros((1, 768), dtype=np.float32)
+        value[0, round(pixel)] = 1
+        return [value]
+
+
 class LearningCurveTest(unittest.TestCase):
     def test_curve_and_recovery(self):
         report = curve.evaluate(dataset(), 5)
@@ -103,6 +116,62 @@ class LearningCurveTest(unittest.TestCase):
         self.assertEqual(set(result["engines"]), {"engine_a", "engine_b", "hybrid"})
         self.assertEqual(len(result["engines"]["hybrid"]["curve"]), 3)
         self.assertEqual(result["engines"]["engine_a"]["hard_words"][0]["clips"][0]["ranks"], [2, 2, 1])
+
+    def test_hybrid_uses_80_20_weights(self):
+        class ConflictingSession(FakeSession):
+            def run(self, outputs, inputs):
+                value = super().run(outputs, inputs)[0]
+                if value[0, 1]:
+                    value[0, :2] = [0.7, np.sqrt(1 - 0.7 ** 2)]
+                return [value]
+
+        data = {
+            "train": [clip("train", word, rep, feature)
+                      for word, feature in (("alpha", 0), ("beta", 1), ("gamma", 2))
+                      for rep in (1, 2)],
+            "test": [clip("test", "alpha", 1, 0)],
+            "oov": [],
+        }
+        # Engine A favors alpha; Engine B favors beta. 65/35 would pick beta.
+        data["test"][0]["art"][:] = data["train"][2]["art"]
+        with patch.dict(sys.modules, {"onnxruntime": types.SimpleNamespace(InferenceSession=ConflictingSession)}):
+            result = curve.evaluate(data, onnx="synthetic.onnx")
+        for engine, top1, rank in (("engine_a", 1.0, 1.0), ("engine_b", 0.0, 2.0),
+                                   ("hybrid", 1.0, 1.0)):
+            with self.subTest(engine=engine):
+                rows = result["engines"][engine]["curve"]
+                self.assertEqual([row["top1_accuracy"] for row in rows], [top1, top1])
+                self.assertEqual([row["mean_true_rank"] for row in rows], [rank, rank])
+
+    def test_unequal_take_counts_through_ten_shots(self):
+        counts = {"alpha": 5, "beta": 10, "gamma": 5, "delta": 10}
+        features = {"alpha": 0, "beta": 1, "gamma": 2, "delta": 3}
+        data = {
+            "train": [clip("train", word, rep, 0 if word == "beta" and rep <= 5 else features[word])
+                      for word, count in counts.items() for rep in range(1, count + 1)],
+            "test": [clip("test", word, 1, feature) for word, feature in features.items()],
+            "oov": [],
+        }
+        with patch.dict(sys.modules, {"onnxruntime": types.SimpleNamespace(InferenceSession=FakeSession)}):
+            for onnx in (None, "synthetic.onnx"):
+                with self.subTest(onnx=onnx):
+                    result = curve.evaluate(data, max_k=10, onnx=onnx)
+                    self.assertEqual(result["status"], "tested")
+                    self.assertEqual(result["max_train_reps_per_word"], 10)
+                    for k in range(1, 11):
+                        enrolled = curve.enroll(data["train"], k)
+                        self.assertEqual({word: len(takes) for word, takes in enrolled.items()},
+                                         {word: min(k, count) for word, count in counts.items()})
+                    for engine, report in result["engines"].items():
+                        with self.subTest(engine=engine):
+                            self.assertEqual([row["k"] for row in report["curve"]], list(range(1, 11)))
+                            for row in report["curve"]:
+                                metrics = [row["top1_accuracy"], row["top3_recall"], row["mean_true_rank"]]
+                                self.assertTrue(np.isfinite(metrics).all())
+                                expected = [0.75, 1.0, 1.25] if row["k"] <= 5 else [1.0, 1.0, 1.0]
+                                self.assertEqual(metrics, expected)
+                    reversed_data = dict(data, train=list(reversed(data["train"])))
+                    self.assertEqual(curve.evaluate(reversed_data, max_k=10, onnx=onnx), result)
 
     def test_cli_load_and_outputs(self):
         with tempfile.TemporaryDirectory() as tmp:
