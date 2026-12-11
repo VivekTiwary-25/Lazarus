@@ -12,7 +12,8 @@
       "kinds": [
         "routine"
       ],
-      "enabled": true
+      "enabled": true,
+      "tool": "codex"
     },
     {
       "name": "codex-sol",
@@ -24,7 +25,38 @@
       "kinds": [
         "hard"
       ],
-      "enabled": true
+      "enabled": true,
+      "tool": "codex"
+    },
+    {
+      "name": "codex-terra",
+      "harness": "omp",
+      "model": "openai-codex/gpt-6.1-terra",
+      "profile": null,
+      "usage_provider": "openai-codex",
+      "usage_match": "",
+      "kinds": [
+        "hard"
+      ],
+      "enabled": true,
+      "tool": "codex"
+    },
+    {
+      "name": "claude",
+      "harness": "claude",
+      "model": "",
+      "profile": null,
+      "usage_provider": "anthropic",
+      "usage_match": "",
+      "kinds": [
+        "hard"
+      ],
+      "enabled": true,
+      "tool": "claude"
     }
+  ],
+  "boss_capable": [
+    "codex-sol",
+    "claude"
   ]
 }
