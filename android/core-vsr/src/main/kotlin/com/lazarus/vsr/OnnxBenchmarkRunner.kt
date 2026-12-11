@@ -97,7 +97,7 @@ fun runAssetBenchmark(
     warmup: Int = 3,
     runs: Int = 20,
     intraOpThreads: Int = 4,
-    useXnnpack: Boolean = true,
+    useXnnpack: Boolean = false,
 ): OnnxBenchResult {
     val encoder = OnnxVisualEncoder(context, listOf(assetPath), intraOpThreads, useXnnpack)
     return try {

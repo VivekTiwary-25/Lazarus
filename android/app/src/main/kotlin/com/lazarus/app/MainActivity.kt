@@ -63,9 +63,13 @@ import com.lazarus.vision.VisionStats
 import com.lazarus.vsr.WordVsrEngineImpl
 import com.lazarus.vsr.runAssetBenchmark
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -136,6 +140,7 @@ private fun LazarusRoot(
     val recordingsRoot = remember { File(context.getExternalFilesDir(null), "recordings") }
     val recordingStore = remember { ClipRecordingStore(recordingsRoot) }
 
+    val runtimeIoScope = remember { CoroutineScope(SupervisorJob() + Dispatchers.IO) }
     val runtime = remember {
         LazarusRuntime(
             context = context,
@@ -143,12 +148,15 @@ private fun LazarusRoot(
             onSpeak = { text, locale, phraseId ->
                 ttsManager.speakConfirmed(text = text, locale = locale, phraseId = phraseId)
             },
-            scope = scope,
+            scope = runtimeIoScope,
             userId = DEFAULT_USER_ID,
         )
     }
     DisposableEffect(runtime) {
-        onDispose { runtime.close() }
+        onDispose {
+            runtime.close()
+            runtimeIoScope.cancel()
+        }
     }
 
     val uiState by runtime.controller.uiState.collectAsState()
@@ -160,9 +168,11 @@ private fun LazarusRoot(
     val runtimeEnrolledCounts by runtime.enrolledWordCounts.collectAsState()
 
     val localeRef = remember { MutableStateFlow(activeLocale) }
-    LaunchedEffect(activeLocale) {
-        localeRef.value = activeLocale
-        runtime.controller.onEvent(LazarusEvent.LocaleChanged(activeLocale))
+    val showDiagnosticsRef = remember { MutableStateFlow(false) }
+    val selectLocale: (SupportedLocale) -> Unit = { nextLocale ->
+        activeLocale = nextLocale
+        localeRef.value = nextLocale
+        runtime.controller.onEvent(LazarusEvent.LocaleChanged(nextLocale))
     }
 
     // Track TTS true -> false transitions cleanly
@@ -172,20 +182,25 @@ private fun LazarusRoot(
 
     // Persist calibrated profile ONLY after a valid live calibration completes (never after skip)
     var previousFsm by remember { mutableStateOf(uiState.fsmState) }
-    LaunchedEffect(uiState.fsmState) {
+    LaunchedEffect(uiState.fsmState, isGazeCalibrated) {
         if (previousFsm == LazarusFsmState.CALIBRATING &&
             uiState.fsmState == LazarusFsmState.LISTENING_LIPS &&
+            isGazeCalibrated &&
             runtime.gazeSelector.lastCalibrationValid
         ) {
-            runtime.onCalibrationCompleted()
+            scope.launch(Dispatchers.IO) {
+                runCatching { runtime.onCalibrationCompleted() }
+                    .onFailure { Log.w(TAG, "Failed to persist gaze calibration", it) }
+            }
         }
         previousFsm = uiState.fsmState
     }
 
-    // Initialize VSR engine + persisted exemplars + n-gram seeds on IO
+    // Initialize VSR engine + persisted exemplars + n-gram seeds on Dispatchers.IO
     LaunchedEffect(Unit) {
-        runtime.initialize(vocabPreset)
-        runtime.controller.onEvent(LazarusEvent.ModeChanged(launchOptions.initialMode))
+        withContext(Dispatchers.IO) {
+            runtime.initialize(vocabPreset)
+        }
         if (launchOptions.skipCalibration) {
             runtime.controller.skipCalibration()
         }
@@ -216,9 +231,11 @@ private fun LazarusRoot(
                 runtime.controller.onEvent(LazarusEvent.VadSpeechStarted)
             },
             onClipReady = { clip ->
-                val midCrop = clip.mouthCrops96[clip.mouthCrops96.size / 2]
-                val outFile = File(debugCropDir, "${clip.clipId}_mid_96x96.png")
-                MouthRoiExtractor.saveGray96Png(midCrop, outFile)
+                if (launchOptions.dumpCrops) {
+                    val midCrop = clip.mouthCrops96[clip.mouthCrops96.size / 2]
+                    val outFile = File(debugCropDir, "${clip.clipId}_mid_96x96.png")
+                    MouthRoiExtractor.saveGray96Png(midCrop, outFile)
+                }
                 val summary = "Clip ${clip.mouthCrops96.size}f · peak %.3f".format(clip.peakMotionEnergy)
                 Log.i(TAG, "V-VAD ClipReady id=${clip.clipId} frames=${clip.mouthCrops96.size} peak=${clip.peakMotionEnergy}")
                 debugFlow.value = debugFlow.value.copy(lastClipSummary = summary)
@@ -230,9 +247,10 @@ private fun LazarusRoot(
         )
     }
 
-    LaunchedEffect(activeMode) {
+    LaunchedEffect(activeMode, showDiagnostics) {
+        showDiagnosticsRef.value = showDiagnostics
         frameRouter.setMode(activeMode)
-        runtime.emergencyGazeDriver.setActive(activeMode == LazarusMode.EMERGENCY_MENU)
+        runtime.emergencyGazeDriver.setActive(activeMode == LazarusMode.EMERGENCY_MENU && !showDiagnostics)
         runtime.controller.onEvent(LazarusEvent.ModeChanged(activeMode))
     }
 
@@ -260,7 +278,10 @@ private fun LazarusRoot(
                 ) { wordId, clip ->
                     impl.enrollSeedClip(DEFAULT_USER_ID, wordId, clip)
                 }
-                localEnrolledCounts = impl.enrolledWordCounts()
+                val updatedCounts = impl.enrolledWordCounts()
+                withContext(Dispatchers.Main) {
+                    localEnrolledCounts = updatedCounts
+                }
                 summary
             },
             benchmark = {
@@ -295,9 +316,13 @@ private fun LazarusRoot(
     }
     val diagCoordState by diagnosticsCoordinator.state.collectAsState()
 
-    val effectiveLearningStats = if (
-        uiState.learningStats.totalConfirmedWords > 0 || uiState.learningStats.rollingTop1History.isNotEmpty()
-    ) {
+    var hasLiveLearningUpdate by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.learningStats) {
+        if (uiState.learningStats.totalConfirmedWords > 0 || uiState.learningStats.rollingTop1History.isNotEmpty()) {
+            hasLiveLearningUpdate = true
+        }
+    }
+    val effectiveLearningStats = if (hasLiveLearningUpdate) {
         uiState.learningStats
     } else {
         runtimeLearningStats
@@ -333,8 +358,10 @@ private fun LazarusRoot(
                 context = context,
                 onTelemetry = { frame ->
                     telemetryFlow.value = frame
-                    val lipVadEnabled = runtime.controller.uiState.value.fsmState.isLipVadEnabled
-                    frameRouter.onFrame(frame, lipVadEnabled = lipVadEnabled)
+                    if (!showDiagnosticsRef.value) {
+                        val lipVadEnabled = runtime.controller.uiState.value.fsmState.isLipVadEnabled
+                        frameRouter.onFrame(frame, lipVadEnabled = lipVadEnabled)
+                    }
                 },
                 onStats = { stats -> statsFlow.value = stats },
             ).also { engine ->
@@ -391,7 +418,7 @@ private fun LazarusRoot(
                         phrases = vocabData.emergencyPhrases,
                         locale = activeLocale,
                         ttsStatus = ttsStatus,
-                        onLocaleSelected = { activeLocale = it },
+                        onLocaleSelected = selectLocale,
                         onPhraseConfirmed = { phrase ->
                             runtime.controller.onEvent(
                                 LazarusEvent.EmergencyPhraseSelected(phrase.id, phrase.textFor(activeLocale)),
@@ -426,14 +453,18 @@ private fun LazarusRoot(
                     },
                     onManualHoldStart = { frameRouter.manualHoldStart() },
                     onManualHoldEnd = { frameRouter.manualHoldEnd() },
-                    onLocaleSelected = { activeLocale = it },
+                    onLocaleSelected = selectLocale,
                     onCandidateTapped = { idx ->
+                        hasLiveLearningUpdate = true
                         runtime.controller.onEvent(LazarusEvent.CardConfirmed(idx, viaTouch = true))
                     },
                     onRetryTapped = { runtime.controller.onEvent(LazarusEvent.RetryRequested) },
                     onDismissNotSure = { runtime.controller.dismissNotSure() },
                     onSkipCalibration = { runtime.controller.skipCalibration() },
-                    onUndo = { runtime.controller.onEvent(LazarusEvent.UndoRequested) },
+                    onUndo = {
+                        hasLiveLearningUpdate = true
+                        runtime.controller.onEvent(LazarusEvent.UndoRequested)
+                    },
                     onSpeakTap = { runtime.controller.onEvent(LazarusEvent.SpeakRequested) },
                     onOpenSosMenu = { activeMode = LazarusMode.EMERGENCY_MENU },
                     onOpenRecorder = { activeMode = LazarusMode.RECORDER_MODE },

@@ -69,7 +69,9 @@ class OnnxVisualEncoder(
     context: Context,
     preferredAssetPaths: List<String> = DEFAULT_ASSET_PATHS,
     private val intraOpThreads: Int = 4,
-    private val useXnnpack: Boolean = true,
+    // Measured on RMX3392 (Dimensity 920) with vsr_encoder_int8.onnx (20 runs):
+    // CPU EP median=317.3ms vs XNNPACK EP median=413.2ms (XNNPACK overhead on QLinear/ConvInteger INT8 ops).
+    private val useXnnpack: Boolean = false,
 ) : VisualEmbeddingExtractor {
     companion object {
         val DEFAULT_ASSET_PATHS = listOf("models/vsr_encoder_int8.onnx", "models/vsr_encoder_fp32.onnx")

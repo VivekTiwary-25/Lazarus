@@ -65,8 +65,8 @@
 | MediaPipe FaceLandmarker GPU live throughput | **`24.9–27 fps`** (`22–27 ms` median, `34–35 ms` p90) | `RMX3392` live front cam, `480×640` upright |
 | Built-sentence offline Android TTS (`"I need water"`) | **`145 ms`** to `onStart`, 0 errors | `en-IN` offline on `RMX3392` |
 | Offline Emergency WAV playback (EN/HI/KN) | **0 errors** across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
-| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T)** | **Median `317.3 ms`, Mean `321.5 ms`, P90 `394.6 ms`** (`min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000`) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` |
-| ONNX INT8 Encoder (XNNPACK EP) | *Pending re-test right after rebuild* | Merged in `t261211-2114-53a0` |
+| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T — default)** | **Median `317.3 ms`, Mean `321.5 ms`, P90 `394.6 ms`** (`min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000`) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` |
+| ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, XNNPACK EP 4T — tested & rejected) | Median `413.2 ms`, Mean `426.6 ms`, P90 `513.0 ms` (`+95.9 ms` slower on QLinear/ConvInteger INT8) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` — reverted default `useXnnpack=false` |
 | Live Gaze 30-pick accuracy & 2-min 0-FP Midas check | *Pending live run with Vivek on `RMX3392`* | `gaze_accuracy_test.py --serial EILZRCFQLZIZ6H6P --mode both` |
 | Finish Line 3× Consecutive Airplane Mode Run | *Pending live run with Vivek on `RMX3392`* | Gates 1–8 on `RMX3392` before tagging `v1.0-core-demo` |
 
