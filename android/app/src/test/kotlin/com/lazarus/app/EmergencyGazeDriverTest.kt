@@ -43,6 +43,11 @@ class EmergencyGazeDriverTest {
         assertFalse(driver.snapshot.value.gazeState.centerArmed)
         dwell(frames = 40)
         assertEquals(listOf("P02"), spoken)
+        assertEquals(1, lines.size)
+        assertTrue(
+            "Valid CENTER confirm after settle grace must log centerArmed=true, got: ${lines.single().second}",
+            lines.single().second.matches(Regex("LAZARUS_GAZE confirm zone=CENTER elapsedMs=\\d+ centerArmed=true")),
+        )
     }
 
     @Test

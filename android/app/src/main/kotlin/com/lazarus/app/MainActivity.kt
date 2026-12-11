@@ -199,10 +199,16 @@ private fun LazarusRoot(
     // Initialize VSR engine + persisted exemplars + n-gram seeds on Dispatchers.IO
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
-            runtime.initialize(vocabPreset)
+            runtime.initialize(vocabPreset, loadSavedCalibration = !launchOptions.forceCalibration)
         }
-        if (launchOptions.skipCalibration) {
-            runtime.controller.skipCalibration()
+        when {
+            launchOptions.forceCalibration -> {
+                activeMode = LazarusMode.WORD_MODE
+                runtime.controller.onEvent(LazarusEvent.StartCalibration)
+            }
+            launchOptions.skipCalibration -> {
+                runtime.controller.skipCalibration()
+            }
         }
     }
 

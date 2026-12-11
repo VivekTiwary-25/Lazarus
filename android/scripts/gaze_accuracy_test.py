@@ -128,15 +128,57 @@ class _LogcatReader:
         except queue.Empty:
             return None
 
+    def drain(self) -> list[str]:
+        """Discard any lines queued while waiting for the operator to press Enter."""
+        drained: list[str] = []
+        while True:
+            try:
+                item = self.lines.get_nowait()
+            except queue.Empty:
+                break
+            if item is None:
+                self.lines.put(None)
+                break
+            drained.append(item)
+        return drained
+
 
 def _start_logcat(options: argparse.Namespace) -> subprocess.Popen[str]:
-    return subprocess.Popen(build_adb_command("logcat", "-s", "LAZARUS_GAZE:I", **_adb_options(options)),
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                            text=True, encoding="utf-8", errors="replace", bufsize=1)
+    return subprocess.Popen(
+        build_adb_command("logcat", "-s", "LAZARUS_GAZE:I", "LAZARUS_GAZE_DIAG:I", **_adb_options(options)),
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        text=True, encoding="utf-8", errors="replace", bufsize=1,
+    )
 
 
 def _adb_options(options: argparse.Namespace) -> dict[str, Any]:
     return {"adb_host": options.adb_host, "adb_port": options.adb_port, "serial": options.serial}
+
+
+def _append_diag(diag_path: str | None, lines: Iterable[str]) -> None:
+    if not diag_path:
+        return
+    with Path(diag_path).open("a", encoding="utf-8") as handle:
+        for line in lines:
+            handle.write(line if line.endswith("\n") else line + "\n")
+
+
+def _trigger_force_calibration(options: argparse.Namespace) -> None:
+    subprocess.run(
+        build_adb_command(
+            "shell", "am", "start", "-W", "-S",
+            "-n", "com.lazarus.app/.MainActivity",
+            "--ez", "force_calib", "true",
+            **_adb_options(options),
+        ),
+        check=True,
+    )
+    print(
+        "Fresh 5-second gaze calibration launched on the phone.\n"
+        "Complete CENTRE -> LEFT -> RIGHT calibration, switch to Emergency (or Word) mode, then press Enter.",
+        flush=True,
+    )
+    input("Press Enter once calibration is complete and gaze targets are visible... ")
 
 
 def _run_picks(options: argparse.Namespace) -> dict[str, Any]:
@@ -145,16 +187,21 @@ def _run_picks(options: argparse.Namespace) -> dict[str, Any]:
     process = _start_logcat(options)
     reader = _LogcatReader(process)
     events: list[dict[str, Any] | None] = []
+    diag_log = getattr(options, "diag_log", None)
     try:
         for index, target in enumerate(targets, 1):
             print(f"Trial {index}/{len(targets)} — LOOK AT: {target}", flush=True)
             input("Press Enter when ready to begin this trial... ")
+            # Drop any stale confirms/diagnostics emitted while the user looked at the terminal.
+            stale = reader.drain()
+            _append_diag(diag_log, stale)
             deadline = time.monotonic() + options.trial_timeout
             event = None
             while time.monotonic() < deadline:
                 line = reader.read(deadline - time.monotonic())
                 if line is None:
                     break
+                _append_diag(diag_log, (line,))
                 found = parse_confirm_events(line)
                 if found:
                     event = found[0]
@@ -174,12 +221,14 @@ def _run_midas(options: argparse.Namespace) -> dict[str, Any]:
     reader = _LogcatReader(process)
     start = time.monotonic()
     false_positives = 0
+    diag_log = getattr(options, "diag_log", None)
     try:
         while time.monotonic() - start < options.duration_sec:
             remaining = options.duration_sec - (time.monotonic() - start)
             print(f"Natural reading/blinking — {math.ceil(remaining)} seconds remaining", end="\r", flush=True)
             line = reader.read(min(1.0, remaining))
             if line:
+                _append_diag(diag_log, (line,))
                 false_positives += len(parse_confirm_events(line))
     finally:
         process.terminate()
@@ -248,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--targets")
     parser.add_argument("--out-json")
     parser.add_argument("--out-md")
+    parser.add_argument("--diag-log", help="Optional path to append raw LAZARUS_GAZE and LAZARUS_GAZE_DIAG lines")
+    parser.add_argument("--force-calib", action="store_true",
+                        help="Restart the app with --ez force_calib true and wait for fresh calibration before testing")
     options = parser.parse_args(argv)
     try:
         if options.mode == "offline-parse":
@@ -266,6 +318,8 @@ def main(argv: list[str] | None = None) -> int:
                                  capture_output=True, text=True).stdout.strip()
             if model.upper() not in {"RMX3392", "RMX5108"}:
                 parser.error(f"unsupported device model {model!r}; expected RMX3392 or RMX5108")
+            if options.force_calib:
+                _trigger_force_calibration(options)
             picks = _run_picks(options) if options.mode in ("picks", "both") else None
             midas = _run_midas(options) if options.mode in ("midas", "both") else None
             report = _report(options.mode, picks, midas)

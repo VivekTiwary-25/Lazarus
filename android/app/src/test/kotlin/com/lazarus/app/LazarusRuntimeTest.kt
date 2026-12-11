@@ -185,6 +185,12 @@ class LazarusRuntimeTest {
             assertEquals(profile, restored.gazeSelector.getCalibrationProfile())
             assertEquals(LazarusFsmState.LISTENING_LIPS, restored.controller.uiState.value.fsmState)
         } finally { restored.close() }
+        val forced = runtime(this, FakeEngine(), root)
+        try {
+            forced.initialize(VocabPreset.CORE_40, loadSavedCalibration = false)
+            runCurrent()
+            assertEquals(LazarusFsmState.CALIBRATING, forced.controller.uiState.value.fsmState)
+        } finally { forced.close() }
     }
 
     @Test fun initializeDoesNotSpeakAndCloseReleasesEngineWithoutCancellingCaller() = runTest {

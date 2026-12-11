@@ -15,6 +15,7 @@ data class LaunchOptions(
     val dumpCrops: Boolean,
     val skipCalibration: Boolean,
     val runOnnxBench: Boolean,
+    val forceCalibration: Boolean = false,
 ) {
     companion object {
         fun fromIntent(intent: Intent?): LaunchOptions = from(
@@ -34,6 +35,7 @@ data class LaunchOptions(
             dumpCrops = getBool("dump_crops", false),
             skipCalibration = getBool("skip_calib", false),
             runOnnxBench = getBool("run_onnx_bench", false),
+            forceCalibration = getBool("force_calib", false),
         )
     }
 }

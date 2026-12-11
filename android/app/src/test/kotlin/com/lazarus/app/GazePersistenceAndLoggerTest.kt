@@ -266,4 +266,44 @@ class GazePersistenceAndLoggerTest {
         logger.observe(state(GazeZone.LEFT, 0.2f), 0L)
         assertNotNull(logger.observe(state(GazeZone.LEFT, 1f, confirmed = GazeZone.LEFT), 750L))
     }
+
+    @Test
+    fun diagnosticAndCalibrationLogsThrottleAndNeverMatchConfirmRegex() {
+        val confirmCap = Capture()
+        val diagCap = Capture()
+        val logger = GazeTelemetryLogger(
+            sink = confirmCap.sink,
+            diagSink = diagCap.sink,
+            diagIntervalMs = 500L,
+        )
+        val raw0 = com.lazarus.contracts.GazeRawFrame(1_000L, 0.12f, 0.05f, 0.25f, 0.11f, 0.02f, 0.03f, -2.5f)
+        val raw1 = raw0.copy(timestampMs = 1_200L)
+        val raw2 = raw0.copy(timestampMs = 1_500L)
+
+        val d0 = logger.observeDiagnostic("EMERGENCY", raw0, 0.19f, state(GazeZone.RIGHT, 0.4f), profile)
+        assertNotNull(d0)
+        assertNull(logger.observeDiagnostic("EMERGENCY", raw1, 0.19f, state(GazeZone.RIGHT, 0.6f), profile))
+        val d2 = logger.observeDiagnostic("EMERGENCY", raw2, 0.19f, state(GazeZone.RIGHT, 0.8f), profile)
+        assertNotNull(d2)
+
+        val calibLine = logger.logCalibration(
+            com.lazarus.gaze.GazeSelectorImpl.CalibrationDiagnostics(
+                valid = true,
+                centerSamples = 35,
+                leftSamples = 34,
+                rightSamples = 36,
+                centerMed = -0.04f,
+                leftMed = -0.17f,
+                rightMed = 0.09f,
+                centerUpMed = 0.08f,
+                profile = profile,
+            ),
+        )
+        assertTrue(confirmCap.events.isEmpty())
+        assertEquals(3, diagCap.events.size)
+        assertTrue(diagCap.events.all { it.first == GazeTelemetryLogger.DIAG_TAG })
+        for (line in listOf(d0!!, d2!!, calibLine)) {
+            assertFalse("diag/calib must never match confirm regex: $line", gazeRe.containsMatchIn(line))
+        }
+    }
 }

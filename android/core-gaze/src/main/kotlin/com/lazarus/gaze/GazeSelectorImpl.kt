@@ -52,9 +52,14 @@ class GazeSelectorImpl(
     var lastCalibrationValid: Boolean = false
         private set
 
+    /** Diagnostic snapshot of the most recent completed calibration (medians, sample counts, profile). */
+    var lastCalibrationDiagnostics: CalibrationDiagnostics? = null
+        private set
+
     private var calibrating = false
     private var calibStartTs: Long? = null
     private val calibBuckets = Array(3) { ArrayList<CalibSample>() }
+    private val calibCenterUpSamples = ArrayList<CalibSample>()
 
     // ---------------------------------------------------------------- selector state
     private var wasActive = false
@@ -120,6 +125,7 @@ class GazeSelectorImpl(
         calibrating = true
         calibStartTs = null
         calibBuckets.forEach { it.clear() }
+        calibCenterUpSamples.clear()
         currentCalibrationStep = CalibrationStep.CENTER
         calibrationProgress = 0f
     }
@@ -146,9 +152,11 @@ class GazeSelectorImpl(
         currentCalibrationStep = CALIBRATION_STEPS[stepIndex]
         calibrationProgress = (elapsed.toFloat() / CALIBRATION_TOTAL_MS).coerceIn(0f, 1f)
         if (frame.blinkLeft <= CALIB_BLINK_REJECT && frame.blinkRight <= CALIB_BLINK_REJECT) {
-            calibBuckets[stepIndex].add(
-                CalibSample(elapsed - stepIndex * CALIBRATION_STEP_MS, rawFusedGaze(frame))
-            )
+            val offsetInStep = elapsed - stepIndex * CALIBRATION_STEP_MS
+            calibBuckets[stepIndex].add(CalibSample(offsetInStep, rawFusedGaze(frame)))
+            if (stepIndex == 0 && frame.lookUpBlendshape.isFinite()) {
+                calibCenterUpSamples.add(CalibSample(offsetInStep, frame.lookUpBlendshape))
+            }
         }
         return calibrationProgress
     }
@@ -160,17 +168,66 @@ class GazeSelectorImpl(
         val centerMed = robustMedian(calibBuckets[0])
         val leftMed = robustMedian(calibBuckets[1])
         val rightMed = robustMedian(calibBuckets[2])
+        val centerUpMed = robustMedian(calibCenterUpSamples)
+        val cCount = calibBuckets[0].size
+        val lCount = calibBuckets[1].size
+        val rCount = calibBuckets[2].size
         if (centerMed == null || leftMed == null || rightMed == null) {
             lastCalibrationValid = false
+            lastCalibrationDiagnostics = CalibrationDiagnostics(
+                valid = false,
+                centerSamples = cCount,
+                leftSamples = lCount,
+                rightSamples = rCount,
+                centerMed = centerMed,
+                leftMed = leftMed,
+                rightMed = rightMed,
+                centerUpMed = centerUpMed,
+                profile = profile,
+            )
             return
+        }
+        val leftSpan = centerMed - leftMed
+        val rightSpan = rightMed - centerMed
+        if (leftSpan < MIN_CALIB_EXCURSION || rightSpan < MIN_CALIB_EXCURSION) {
+            lastCalibrationValid = false
+            lastCalibrationDiagnostics = CalibrationDiagnostics(
+                valid = false,
+                centerSamples = cCount,
+                leftSamples = lCount,
+                rightSamples = rCount,
+                centerMed = centerMed,
+                leftMed = leftMed,
+                rightMed = rightMed,
+                centerUpMed = centerUpMed,
+                profile = profile,
+            )
+            return
+        }
+        val calibratedUp = if (centerUpMed != null) {
+            (centerUpMed + UP_CALIB_MARGIN).coerceIn(MIN_UP_THRESHOLD, MAX_UP_THRESHOLD)
+        } else {
+            profile.upThreshold
         }
         val newProfile = profile.copy(
             centerBaseline = centerMed,
-            leftThreshold = min(centerMed + 0.55f * (leftMed - centerMed), centerMed - MIN_THRESHOLD_OFFSET),
-            rightThreshold = max(centerMed + 0.55f * (rightMed - centerMed), centerMed + MIN_THRESHOLD_OFFSET),
+            leftThreshold = min(centerMed - THRESHOLD_FRACTION * leftSpan, centerMed - MIN_THRESHOLD_OFFSET),
+            rightThreshold = max(centerMed + THRESHOLD_FRACTION * rightSpan, centerMed + MIN_THRESHOLD_OFFSET),
+            upThreshold = calibratedUp,
         )
         lastCalibrationValid = true
         setCalibration(newProfile)
+        lastCalibrationDiagnostics = CalibrationDiagnostics(
+            valid = true,
+            centerSamples = cCount,
+            leftSamples = lCount,
+            rightSamples = rCount,
+            centerMed = centerMed,
+            leftMed = leftMed,
+            rightMed = rightMed,
+            centerUpMed = centerUpMed,
+            profile = newProfile,
+        )
     }
 
     // ------------------------------------------------------------------- selection
@@ -487,11 +544,26 @@ class GazeSelectorImpl(
         }
     }
 
+    data class CalibrationDiagnostics(
+        val valid: Boolean,
+        val centerSamples: Int,
+        val leftSamples: Int,
+        val rightSamples: Int,
+        val centerMed: Float?,
+        val leftMed: Float?,
+        val rightMed: Float?,
+        val centerUpMed: Float?,
+        val profile: GazeCalibrationProfile,
+    )
+
     companion object {
+        const val DEFAULT_UP_THRESHOLD = 0.30f
+
         val DEFAULT_PROFILE: GazeCalibrationProfile = GazeCalibrationProfile(
             centerBaseline = 0f,
             leftThreshold = -0.35f,
             rightThreshold = 0.35f,
+            upThreshold = DEFAULT_UP_THRESHOLD,
         )
 
         /** Un-smoothed fused horizontal gaze: `0.55*iris + 0.45*(lookRight-lookLeft) - 0.015*yawDeg`. */
@@ -510,13 +582,18 @@ class GazeSelectorImpl(
         const val CALIB_BLINK_REJECT = 0.45f
         const val CALIB_TRANSIT_SKIP_MS = 250L
         const val MIN_CALIB_SAMPLES = 5
-        const val MIN_THRESHOLD_OFFSET = 0.18f
+        const val MIN_CALIB_EXCURSION = 0.03f
+        const val THRESHOLD_FRACTION = 0.50f
+        const val MIN_THRESHOLD_OFFSET = 0.06f
+        const val UP_CALIB_MARGIN = 0.16f
+        const val MIN_UP_THRESHOLD = 0.24f
+        const val MAX_UP_THRESHOLD = 0.42f
 
         const val BLINK_GATE = 0.50f
         const val LONG_BLINK_MS = 450L
-        const val HYSTERESIS_FRACTION = 0.15f
+        const val HYSTERESIS_FRACTION = 0.20f
         const val CENTER_BAND_FRACTION = 0.55f
-        const val UP_HYSTERESIS = 0.08f
+        const val UP_HYSTERESIS = 0.05f
         const val CONFIRM_COOLDOWN_MS = 600L
         const val SPEAK_CHIP_COOLDOWN_MS = 800L
         const val MIN_AWAY_MS = 100L
