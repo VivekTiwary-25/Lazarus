@@ -7,8 +7,8 @@ from pathlib import Path
 DEFAULT_VOCAB = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/icu_vocab_v1.json"
 PRIORITY_25 = ("i", "need", "want", "please", "yes", "no", "help", "pain", "water",
                "nurse", "doctor", "family", "medicine", "blanket", "cold", "hot",
-               "breath", "cough", "dizzy", "tired", "toilet", "pillow", "more",
-               "stop", "thank")
+               "breath", "cough", "tired", "toilet", "pillow", "more", "stop",
+               "sleep", "head")
 
 
 def percentage(value):
@@ -23,7 +23,8 @@ def weighted(stats, words, key):
 
 def kotlin_thresholds(report):
     lines = []
-    fields = {"engine_a": "tauSimEngineA", "engine_b": "tauSimEngineB"}
+    fields = {"engine_a": "tauSimEngineA", "engine_b": "tauSimEngineB",
+              "hybrid": "tauSimHybrid"}
     for engine, field in fields.items():
         calibration = report["engines"].get(engine, {}).get("oov_calibration", {})
         if calibration.get("status") == "tested" and calibration.get("score_scale") == "similarity":
@@ -36,7 +37,8 @@ def kotlin_thresholds(report):
     elif not lines:
         note.append("No compatible similarity calibration available; keeping default thresholds")
     note.append("Margin, motion, duration, and top-3 mass distributions are not supplied; defaults retained.")
-    if "hybrid" in report["engines"]:
+    hybrid_calibration = report["engines"].get("hybrid", {}).get("oov_calibration", {})
+    if "hybrid" in report["engines"] and hybrid_calibration.get("score_scale") != "similarity":
         note.append("Hybrid fused z-scores are not Kotlin visual similarities; hybrid threshold retained.")
     return "\n".join(note + ["```kotlin", "OovThresholds("] + lines + [")", "```"])
 

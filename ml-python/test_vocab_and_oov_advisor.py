@@ -44,6 +44,20 @@ class AdvisorTest(unittest.TestCase):
         self.assertIn("56.2%", summary)
         self.assertIn("90.0%", summary)
 
+    def test_priority_words_match_canonical_core_40(self):
+        vocab = json.loads(advisor.DEFAULT_VOCAB.read_text(encoding="utf-8"))
+        self.assertEqual(len(advisor.PRIORITY_25), 25)
+        self.assertTrue(set(advisor.PRIORITY_25).issubset(vocab["core_40_words"]))
+
+    def test_hybrid_similarity_calibration_emits_threshold(self):
+        report, _ = self.report(.8)
+        report["engines"]["hybrid"] = {"oov_calibration": {
+            "status": "tested", "score_scale": "similarity",
+            "OovThresholds": {"tau_sim": .87}}}
+        thresholds = advisor.kotlin_thresholds(report)
+        self.assertIn("tauSimHybrid = 0.87f", thresholds)
+        self.assertNotIn("hybrid threshold retained", thresholds)
+
     def test_oov_calibration_and_absent(self):
         report, vocab = self.report(.8)
         self.assertIn("OOV clips not provided; keeping default thresholds", advisor.summarize(report, vocab))
