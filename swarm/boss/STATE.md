@@ -105,13 +105,13 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 35
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 03:24:57)
-- **Reason:** manual switch via swarm boss
+- **Epoch:** 36
+- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-12 03:38:46)
+- **Reason:** boss PC vivek-pc down (2m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
 ### Waiting for Review (0)
 - (none)
 
-### Queued / Running (0)
-- (none)
+### Queued / Running (1)
+- `t261212-0325-5fac` (utkarsh-pc/utkarsh-neon): UI Option A Glass (Task 1): Spec + Real Glass Foundation + Word Mode & Post-Confirm Motion
