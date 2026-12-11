@@ -12,6 +12,7 @@ class LoadGovernor(startStep: Int = 0) {
     private val times = ArrayDeque<Long>()
     private val latencies = ArrayDeque<Long>()
     private var lastChangeMs = NEVER
+    private var lastUpdateMs = 0L
 
     fun update(
         nowMs: Long,
@@ -19,6 +20,8 @@ class LoadGovernor(startStep: Int = 0) {
         thermalStatus: Int,
         batteryTempC: Float = Float.NaN,
     ): Long {
+        if (nowMs <= 0L || nowMs < lastUpdateMs) return gapMs
+        lastUpdateMs = nowMs
         if (latencyMs != null && latencyMs >= 0) {
             times.addLast(nowMs)
             latencies.addLast(latencyMs)
@@ -31,7 +34,7 @@ class LoadGovernor(startStep: Int = 0) {
         val median = median()
         val enough = latencies.size >= MIN_SAMPLES
         val sinceChange = nowMs - lastChangeMs
-        val thermalLimited = !batteryTempC.isNaN() &&
+        val thermalLimited = batteryTempC.isFinite() &&
             (batteryTempC >= HOT_BATTERY_TEMP_C || thermalStatus >= THERMAL_CRITICAL)
         var target = step
         if (thermalLimited) {
