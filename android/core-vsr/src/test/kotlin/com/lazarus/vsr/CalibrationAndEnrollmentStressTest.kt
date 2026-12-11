@@ -78,10 +78,10 @@ class CalibrationAndEnrollmentStressTest {
         assertNull(evaluate(pretrained, 0.91f))
         assertEquals("LOW_SIMILARITY", evaluate(hybrid, 0.82f))
         assertEquals("LOW_SIMILARITY", evaluate(pretrained, 0.81f))
-        assertNull(evaluate(hybrid, 0.868f))
-        assertEquals("LOW_SIMILARITY", evaluate(hybrid, Math.nextDown(0.868f)))
-        assertNull(evaluate(pretrained, 0.840f))
-        assertEquals("LOW_SIMILARITY", evaluate(pretrained, Math.nextDown(0.840f)))
+        assertNull(evaluate(hybrid, 0.877f))
+        assertEquals("LOW_SIMILARITY", evaluate(hybrid, Math.nextDown(0.877f)))
+        assertNull(evaluate(pretrained, 0.849f))
+        assertEquals("LOW_SIMILARITY", evaluate(pretrained, Math.nextDown(0.849f)))
     }
 
     @Test

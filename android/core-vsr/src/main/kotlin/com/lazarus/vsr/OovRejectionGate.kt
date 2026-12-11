@@ -49,7 +49,7 @@ class OovRejectionGate(@Volatile var thresholds: OovThresholds = OovThresholds()
         if (sortedVisualSims.size < 3) return null
         val top = sortedVisualSims[0]
         val engineBOnly = mode == VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY
-        val minMargin = if (engineBOnly) config.tauMinMarginEngineB else config.tauMinMargin
+        val minMargin = if (engineBOnly) minOf(config.tauMinMargin, config.tauMinMarginEngineB) else config.tauMinMargin
         if (top - sortedVisualSims[1] < minMargin) return "FLAT_MARGIN"
         var totalMass = 0.0
         var top3Mass = 0.0
@@ -58,7 +58,7 @@ class OovRejectionGate(@Volatile var thresholds: OovThresholds = OovThresholds()
             totalMass += mass
             if (i < 3) top3Mass += mass
         }
-        val minMass = if (engineBOnly) config.tauTop3SoftmaxMassEngineB else config.tauTop3SoftmaxMass
+        val minMass = if (engineBOnly) minOf(config.tauTop3SoftmaxMass, config.tauTop3SoftmaxMassEngineB) else config.tauTop3SoftmaxMass
         return if (top3Mass / totalMass < minMass) "FLAT_MARGIN" else null
     }
 }
