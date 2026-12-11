@@ -62,6 +62,33 @@ class EvalSuiteTest(unittest.TestCase):
         self.assertIn("tau_sim", cal["OovThresholds"])
         self.assertGreaterEqual(result["mean_inference_latency_ms"], 0)
 
+    def test_omitted_metadata_defaults_load_and_evaluate(self):
+        for path in self.root.rglob("meta.json"):
+            meta = json.loads(path.read_text(encoding="utf-8"))
+            for field in ("roi_size", "articulatory_dim", "eye_to_mouth_scale_ratio"):
+                del meta[field]
+            path.write_text(json.dumps(meta), encoding="utf-8")
+
+        clips = suite.load_clips(self.root, "vivek")
+        for split in suite.SPLITS:
+            for clip in clips[split]:
+                self.assertEqual(clip["crops"].shape, (4, 96, 96))
+                self.assertEqual(clip["art"].shape, (4, 128))
+        water = next(clip for clip in clips["test"] if clip["meta"]["word_id"] == "water")
+        np.testing.assert_array_equal(water["crops"], np.full((4, 96, 96), 100, dtype=np.uint8))
+        expected_art = np.zeros((4, 128), dtype=np.float32)
+        expected_art[:, 2] = 1
+        np.testing.assert_array_equal(water["art"], expected_art)
+        self.assertEqual(suite.preprocess_a(water["crops"]).shape, (1, 1, 29, 88, 88))
+        np.testing.assert_array_equal(suite.resample_b(water["art"]), np.repeat(expected_art[:1], 30, axis=0))
+
+        report = suite.evaluate(clips, self.vocab)
+        self.assertEqual(report["split_counts"], {"train": 3, "test": 3, "oov": 1})
+        result = report["engines"]["engine_b"]
+        self.assertAlmostEqual(result["top1_accuracy"], 2 / 3)
+        self.assertEqual(result["top3_recall"], 1)
+        self.assertEqual(result["oov_calibration"]["oov_rejection_rate"], 1)
+
     def test_preprocessing_sampling_crop_and_values(self):
         crops = np.arange(57, dtype=np.uint8)[:, None, None] * np.ones((1, 96, 96), dtype=np.uint8)
         crops[:, :4, :] = 255

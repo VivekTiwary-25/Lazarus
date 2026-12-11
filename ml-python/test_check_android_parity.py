@@ -65,6 +65,20 @@ class ClipParityTest(unittest.TestCase):
                 self.assertEqual(code, 0, text)
                 self.assertIn('PASS', text)
 
+    def test_omitted_roi_size_loads_default_crops(self):
+        del self.meta['roi_size']
+        self.save_meta()
+
+        with mock.patch.object(parity, 'preprocess_a', wraps=parity.preprocess_a) as preprocess:
+            code, text = self.run_check()
+
+        self.assertEqual(code, 0, text)
+        self.assertIn('PASS', text)
+        crops = preprocess.call_args.args[0]
+        self.assertEqual(crops.shape, (3, 96, 96))
+        expected = np.arange(3 * 96 * 96, dtype=np.uint32).astype(np.uint8).reshape(3, 96, 96)
+        np.testing.assert_array_equal(crops, expected)
+
     def test_blank_and_constant(self):
         for value in (0, 42):
             with self.subTest(value=value):
