@@ -158,7 +158,11 @@ class IcuNgramLm(private val smoothingK: Float = 0.1f) : NextWordLm {
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT)
 
     private fun normalizeContext(value: String): String =
-        if (value.equals(UNIGRAM_CONTEXT, ignoreCase = true)) UNIGRAM_CONTEXT else normalize(value)
+        when {
+            value.equals(UNIGRAM_CONTEXT, ignoreCase = true) -> UNIGRAM_CONTEXT
+            value.equals(BEGINNING_CONTEXT, ignoreCase = true) -> BEGINNING_CONTEXT
+            else -> normalize(value)
+        }
 
     private companion object {
         const val UNIGRAM_CONTEXT = "<UNI>"
