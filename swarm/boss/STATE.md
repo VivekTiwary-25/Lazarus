@@ -105,21 +105,20 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 16
-- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 22:50:32)
-- **Reason:** manual switch via swarm boss
+- **Epoch:** 17
+- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 23:09:23)
+- **Reason:** boss PC vivek-pc down (2m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (4)
-- `t261211-2240-02fe` (utkarsh-pc/codex-sol): UI Design Tokens & WCAG AAA Contrast Spec for the 3 Elderly ICU Restyle Options (Docs Only — No Kotlin!)
-- `t261211-2241-91cb` (utkarsh-pc/codex-luna): ML-Python + Scripts: Align `sentence_lm_eval.py` to 80/20 Hybrid & Wire Optional Magnet Eval Into `pull_and_eval.ps1`
-- `t261211-2241-9ca5` (utkarsh-pc/claude): Pitch Docs: Draft 3-Minute `"I need blanket"` Live Demo Script + Tighten `PITCH_CHEATSHEET.md` & `DEMO_RUNBOOK.md`
-- `t261211-2241-fee1` (utkarsh-pc/codex-terra): App Tests: Offline Bundled Emergency WAV Integrity & Multilingual Vocab Completeness Test (JVM)
+### Waiting for Review (0)
+- (none)
 
-### Queued / Running (6)
-- `t261211-2240-803d` (utkarsh-pc/utkarsh-neon): UI Design Mockups ONLY (No Kotlin Code): 3 Elderly ICU Restyle Options (Word Mode + Emergency Menu)
+### Queued / Running (8)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
 - `t261211-2243-d685` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): 3 Self-Contained `390×844` Options in `docs/ui-mockups/` (No Kotlin!)
-- `t261211-2249-a55e` (vivek-pc/codex-sol): ML-Python: Align `learning_curve_eval.py` to 80/20 Hybrid & Support Unequal Per-Word Take Counts
-- `t261211-2249-d2f9` (utkarsh-pc/claude): Audit: Deep End-to-End Finish-Line Safety & Reliability Audit (Read-Only Code Audit -> Report Doc)
+- `t261211-2249-d2f9` (utkarsh-pc/codex-luna): Audit: Deep End-to-End Finish-Line Safety & Reliability Audit (Read-Only Code Audit -> Report Doc)
+- `t261211-2253-9f79` (utkarsh-pc/codex-luna): ML-Python: Align `vocab_and_oov_advisor.py` `PRIORITY_25` With Canonical `CORE_25_WORD_IDS` (`sleep`/`head`)
+- `t261211-2256-65c1` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): Gaze Calibration & OOV "Not Sure" States Preview (`docs/ui-mockups/states_preview.html`, No Kotlin!)
+- `t261211-2256-b374` (utkarsh-pc/codex-luna): App Tests: `CalibrationProfileStore` Recovery & `GazeTelemetryLogger` Contract Parity Tests (JVM)
+- `t261211-2303-82fc` (vivek-pc/codex-sol): Scripts Tests: Add Automated Verification Suite for `pull_and_eval.ps1` (`test_pull_and_eval.py`)
