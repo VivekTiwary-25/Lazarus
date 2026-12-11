@@ -16,6 +16,12 @@ DEFAULT_APK = ROOT / "android/app/build/outputs/apk/debug/app-debug.apk"
 PACKAGE = "com.lazarus.app"
 CLIPS = [f"clips/{lang}/P{i:02}.wav" for lang in ("en", "hi", "kn") for i in range(1, 9)]
 MODELS = ["assets/models/face_landmarker.task", "assets/models/vsr_encoder_int8.onnx"]
+PITCH_DOCS = [
+    "docs/PITCH_CHEATSHEET.md", "docs/DEMO_RUNBOOK.md", "docs/DEMO_SCRIPT_3MIN.md",
+    "docs/JUDGE_QA_BRIEF.md", "docs/ui-mockups/PITCH_VISUALS.md", "docs/ui-mockups/README.md",
+]
+PITCH_PATTERN = re.compile(r"\b(?:first|novel|breakthrough)\b|\b49\s*(?:pts?|points?)\b", re.IGNORECASE)
+REQUIRED_MOCKUPS = ("index.html", "option_a.html", "option_b.html", "option_c.html")
 
 
 def result(status, check, detail):
@@ -30,6 +36,45 @@ def git_hygiene(paths):
                 parts[-1] in ("crops96.bin", "art128.bin") or "recordings" in parts[:-1]):
             bad.append(path)
     return result("FAIL" if bad else "PASS", "Git hygiene", ", ".join(bad) if bad else "No tracked model binaries or recordings")
+
+
+def pitch_hygiene(root):
+    problems = []
+    checked = 0
+    for name in PITCH_DOCS:
+        path = root / name
+        if not path.exists() and name not in PITCH_DOCS[:2]:
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            problems.append(f"{name}: cannot read: {exc}")
+            continue
+        checked += 1
+        for line_number, line in enumerate(text.splitlines(), 1):
+            for match in PITCH_PATTERN.finditer(line):
+                problems.append(f"{name}:{line_number}: {match.group()}")
+    return result("FAIL" if problems else "PASS", "pitch_hygiene",
+                  "; ".join(problems) if problems else f"{checked} documents checked")
+
+
+def html_mockups_offline(root):
+    directory = root / "docs/ui-mockups"
+    if not directory.is_dir():
+        return result("WARN", "html_mockups_offline", "Mockup directory missing")
+    problems = [f"missing {name}" for name in REQUIRED_MOCKUPS if not (directory / name).is_file()]
+    files = sorted(directory.glob("*.html"))
+    for path in files:
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as exc:
+            problems.append(f"{path.relative_to(root)}: cannot read: {exc}")
+            continue
+        for line_number, line in enumerate(text.splitlines(), 1):
+            for match in re.finditer(r"https?://[^\s\"'<>]*", line, re.IGNORECASE):
+                problems.append(f"{path.relative_to(root)}:{line_number}: {match.group()}")
+    return result("FAIL" if problems else "PASS", "html_mockups_offline",
+                  "; ".join(problems) if problems else f"{len(files)} offline HTML files checked")
 
 
 def repo_checks():
@@ -49,6 +94,7 @@ def repo_checks():
         rows.append(result("FAIL", "Vocabulary", f"Cannot parse vocabulary: {exc}"))
     missing = [name for name in CLIPS if not (ASSETS / name).is_file() or (ASSETS / name).stat().st_size == 0]
     rows.append(result("FAIL" if missing else "PASS", "Emergency clips", ", ".join(missing) if missing else "24 non-empty WAV clips"))
+    rows.extend((pitch_hygiene(ROOT), html_mockups_offline(ROOT)))
     return rows
 
 
@@ -75,9 +121,9 @@ def parse_battery(text):
 def parse_airplane(text):
     value = text.strip()
     if value == "1":
-        return result("PASS", "Airplane mode", "AIRPLANE ON")
+        return result("PASS", "Airplane mode", "airplane_mode=ON")
     if value == "0":
-        return result("WARN", "Airplane mode", "AIRPLANE OFF — toggle before demo")
+        return result("WARN", "Airplane mode", "airplane_mode=OFF (enable Airplane Mode before Finish Line / stage demo)")
     return result("FAIL", "Airplane mode", "Could not determine airplane mode")
 
 
@@ -93,6 +139,16 @@ def parse_volume(text):
         return result("FAIL", "Media volume", "Could not determine media volume")
     value = int(match.group(1))
     return result("PASS" if value else "WARN", "Media volume", f"{value}" if value else "Muted — raise media volume")
+
+
+def parse_speaker_volume(text):
+    value = text.strip()
+    if not value.isdecimal():
+        return result("WARN", "Media volume", "Speaker volume unavailable; check media volume manually")
+    level = int(value)
+    if level == 0:
+        return result("WARN", "Media volume", "Media volume is muted (0) — raise phone volume before demo")
+    return result("PASS", "Media volume", str(level))
 
 
 def phone_checks(serial=None, host=None, port=5037, user="vivek"):
@@ -126,7 +182,9 @@ def phone_checks(serial=None, host=None, port=5037, user="vivek"):
     else:
         rows.append(result("PASS" if model in ("RMX3392", "RMX5108") else "FAIL", "Phone model", f"{model}, Android {version}"))
     query("Battery", parse_battery, "shell", "dumpsys", "battery")
-    query("Media volume", parse_volume, "shell", "cmd", "media_session", "volume", "--stream", "3", "--get")
+    volume, error = adb("shell", "settings", "get", "system", "volume_music_speaker")
+    rows.append(result("WARN", "Media volume", f"Speaker volume unavailable; check media volume manually: {error}")
+                if error else parse_speaker_volume(volume))
     query("Airplane mode", parse_airplane, "shell", "settings", "get", "global", "airplane_mode_on")
     installed, error = adb("shell", "pm", "path", PACKAGE)
     present = not error and any(line.startswith("package:") for line in installed.splitlines())
