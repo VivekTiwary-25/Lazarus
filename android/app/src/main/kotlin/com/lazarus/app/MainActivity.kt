@@ -247,11 +247,10 @@ private fun LazarusRoot(
             scope = scope,
             enroller = { onProgress ->
                 val impl = vsrImpl ?: error("Enrollment requires WordVsrEngineImpl")
-                val allowed = if (vocabPreset == VocabPreset.CORE_25) {
-                    RecordedClipEnroller.CORE_25_WORD_IDS.toSet()
-                } else {
-                    vocabData.core40Words.toSet()
-                }
+                // Clear prior seed exemplars so repeated enrollments stay idempotent while preserving confirmed learning
+                impl.clearSeedExemplars(DEFAULT_USER_ID)
+                // Always enroll all recorded Core-40 words so switching Core-40 <-> Core-25 works instantly
+                val allowed = vocabData.core40Words.toSet()
                 val summary = RecordedClipEnroller.enrollFromDisk(
                     recordingsRoot = recordingsRoot,
                     userId = DEFAULT_USER_ID,
@@ -281,7 +280,7 @@ private fun LazarusRoot(
             onVocabPresetSelected = { preset ->
                 vocabPreset = preset
                 scope.launch(Dispatchers.IO) {
-                    runtime.initialize(preset, uiState.engineMode)
+                    runtime.initialize(preset, runtime.controller.uiState.value.engineMode)
                 }
             },
             onRecalibrateGaze = {
@@ -313,7 +312,7 @@ private fun LazarusRoot(
     val diagnosticsUiState = DemoDiagnosticsUiState(
         engineMode = effectiveUiState.engineMode,
         vocabPreset = vocabPreset,
-        pretrainedModelLabel = if (pretrainedAvailable) ONNX_INT8_ASSET else "unavailable",
+        pretrainedModelLabel = vsrImpl?.pretrainedModelLabel() ?: "unavailable",
         pretrainedAvailable = pretrainedAvailable,
         enrolledWordsCount = enrolledWordsCount,
         enrolledClipsCount = enrolledClipsCount,

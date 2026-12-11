@@ -1,122 +1,99 @@
-# Lazarus Build Log & Swarm Boss Handover (Epoch 3 — Dec 11, 2026 19:57 IST)
+# Lazarus Build Log & Swarm Boss Handover (Epoch 8 — Dec 11, 2026 21:20 IST)
 
 > **BOSS HANDOVER NOTE (READ FIRST — 5-MINUTE TAKEOVER):**
-> - **Current Swarm Boss:** `utkarsh-pc/claude` (epoch 3 — auto-failed over at 19:56 when `vivek-pc/neon` hit 7% Gemini 5h quota, which resets at 20:49 IST).
-> - **Boss Backup Order:** `vivek-pc/neon → utkarsh-pc/utkarsh-neon → utkarsh-pc/claude → vivek-pc/claude (LAST RESORT BOSS FAILOVER ONLY — NEVER use vivek-pc/claude as a worker!)`.
->   - Note: `utkarsh-pc/utkarsh-neon` (`agy/gemini-4-neon-high`, 100% fresh!) is registered in `swarm/config/machines/utkarsh-pc.json` and is in `routing.json` backup order, but is NOT yet listed under `boss_capable` in `utkarsh-pc.json` (`["codex-sol", "claude"]`). To make `utkarsh-pc/utkarsh-neon` boss-capable on `utkarsh-pc`, add `"utkarsh-neon"` to `boss_capable` via `swarm setup` on `utkarsh-pc`.
-> - **Operating Rules from Vivek (19:55 IST):**
->   1. **Use `utkarsh-pc/utkarsh-neon` (0% used) & `utkarsh-pc/claude` heavily** for UI, integration, and code reviews.
->   2. **Never touch Vivek's Realme `RMX3392` (`EILZRCFQLZIZ6H6P`)** until Vivek explicitly says it is plugged back in — he is doing the recording/test work himself right now. Use Utkarsh's phone **`RMX5108` (`VCU4AAP7KVN7FQGQ`)** (`adb -s VCU4AAP7KVN7FQGQ` on `utkarsh-pc`, or `adb -H 100.68.32.39 -P 5037 -s VCU4AAP7KVN7FQGQ` from `vivek-pc`) for UI, gaze, and ONNX latency checks!
->   3. **NEVER commit `.task`, `.onnx`, or raw face recordings** to git. NEVER use Astra models. NEVER claim phone tests ran without a phone. NEVER fabricate numbers.
->   4. **Pitch rules:** Never use `"first"`, `"world's first"`, `"novel"`, or `"breakthrough"`. Prototype tested on healthy volunteers, not a medical device.
->   5. **Mandatory Gaze Gate:** Centre Re-Arm Rule is locked (already implemented & 34/34 tested in `GazeSelectorImpl.kt`). Keep it intact during integration!
->   6. **Finish Line Tagging:** Do NOT start stretch work (`feat/advanced-mode`) until all 8 Finish Line gates pass on `RMX3392` in Airplane Mode, `main` is tagged `v1.0-core-demo`, and Vivek gives explicit OK.
+> - **Current Swarm Boss:** `vivek-pc/neon` (epoch 8, ~86% Gemini 5h quota remaining, resets `01:49 IST` Dec 12).
+> - **Boss Backup Order:** `vivek-pc/neon → utkarsh-pc/utkarsh-neon → utkarsh-pc/claude → vivek-pc/claude` (last resort boss failover ONLY; never use `vivek-pc/claude` as a worker; never use any Astra model).
+> - **Phones (Authorized & Online):**
+>   - **Vivek's Demo Phone (CONNECTED & AUTHORIZED):** Realme 9 Pro+ `RMX3392` (Android 14, Dimensity 920), serial `EILZRCFQLZIZ6H6P` (USB on `vivek-pc`). ALL lip accuracy, learning, and pitch numbers MUST come from Vivek's face on `RMX3392`.
+>   - **Utkarsh's Phone:** `RMX5108`, serial `VCU4AAP7KVN7FQGQ` (USB on `utkarsh-pc`, reachable via `adb -H 100.68.32.39 -P 5037 -s VCU4AAP7KVN7FQGQ`).
+> - **Hard Rules:**
+>   1. **NEVER commit `.task`, `.onnx`, or raw face recordings** to git. Pulled recordings stay strictly outside the repo (`%TEMP%\lazarus-vivek-eval-20261211\`).
+>   2. **NEVER fabricate metrics** or claim phone runs that didn't happen. Separate JVM simulation vs real phone measurements clearly.
+>   3. **Pitch rules:** Never use `"first"`, `"world's first"`, `"novel"`, or `"breakthrough"`. Prototype tested on healthy volunteers, not a medical device.
+>   4. **Locked Product Decisions:** Emergency card speaks immediately on tap / full dwell (SOS bar only opens Emergency menu); Word Mode NEVER auto-speaks on word pick (explicit Speak tap or gaze Speak chip only); Top-1 Centre, Top-2 Left, Top-3 Right; Look Up = Retry; **Centre Re-Arm Rule** (`900 ms` settle grace / glance-away arming) mandatory.
+>   5. **Finish Line Tagging:** Do NOT start stretch work (`feat/advanced-mode`) until all 8 Finish Line gates pass on `RMX3392` in Airplane Mode (3 consecutive runs, 0 crashes), `BUILD_LOG.md` has all real measured numbers, `main` is tagged `v1.0-core-demo`, and Vivek gives explicit OK.
 
 ---
 
-## 1. IMMEDIATE NEXT ACTIONS FOR NEW BOSS (`utkarsh-pc/claude`)
+## 1. Current Status — Where We Are Right Now
 
-### Step A — Review & Merge the 5 In-Flight / Waiting Tasks (Next 3–5 Minutes)
-Check `swarm tasks` immediately! All 5 tasks are either WAITING REVIEW right now or finishing in <3 minutes:
-1. **`t261211-1946-bb92` (`utkarsh-pc/utkarsh-neon`) — WAITING REVIEW RIGHT NOW:** `android/app/src/test/kotlin/com/lazarus/app/VocabRepositoryTest.kt` (owned path only; verify `:app:testDebugUnitTest` passed, 0 binaries -> `swarm merge`).
-2. **`t261211-1951-ccf7` (`vivek-pc/codex-sol`) — RUNNING (~5m):** `android/app/src/main/kotlin/com/lazarus/app/ui/WordModeScreen.kt` (wires `HeroWordModeWidgets` + `GazeCalibrationOverlay` + `LazarusUiState` overload; verify `:app:compileDebugKotlin :app:testDebugUnitTest` passed -> `swarm merge`).
-3. **`t261211-1951-dc7d` (`vivek-pc/codex-luna`) — RUNNING (~5m):** `android/core-vsr/src/test/kotlin/com/lazarus/vsr/VsrEndToEndStressTest.kt` (40-word E2E + hard-word recovery + multi-step undo stress tests; verify `:core-vsr:test` passed -> `swarm merge`).
-4. **`t261211-1952-71eb` (`utkarsh-pc/claude`) — RUNNING (~4m):** `android/app/src/main/kotlin/com/lazarus/app/LazarusViewModel.kt` + `LazarusViewModelTest.kt` (wires `CalibrationProfileStore`, `GazeTelemetryLogger`, `lastPredictionLatencyMs`, `isGazeCalibrated`, `dismissNotSure()` -> `swarm merge`).
-5. **`t261211-1953-95a2` (`vivek-pc/codex-terra`) — RUNNING (~3m):** `android/app/src/main/kotlin/com/lazarus/app/ui/EmergencyGazeDriver.kt` + `EmergencyGazeDriverTest.kt` (wires `GazeSelectorImpl` + `EmergencyGazePager` + `GazeTelemetryLogger` -> `swarm merge`).
-
-### Step B — FINAL CORE INTEGRATION (`MainActivity.kt`) — Do Immediately Once `ccf7` + `71eb` + `95a2` Merge!
-Queue (to `utkarsh-pc/utkarsh-neon` or `vivek-pc/codex-sol`, or build directly!) the final `android/app/src/main/kotlin/com/lazarus/app/MainActivity.kt` wiring:
-- Instantiate `WordVsrEngineImpl.createAndroid(context, "vivek")`, `CalibrationProfileStore(File(context.filesDir, "calibration"))`, `GazeTelemetryLogger()`, `LazarusStateController(...)`, and `EmergencyGazeDriver(vocabData.emergencyPhrases)`.
-- On startup (`LaunchedEffect(Unit)` on `Dispatchers.IO`): initialize `vsrEngine` (`HYBRID_PRETRAINED_PLUS_ARTICULATORY` if `isPretrainedAvailable()` else `RULES_SAFE_ARTICULATORY_ONLY`) with active vocab (`Core 40` or `Core 25`), call `vsrEngine.loadSeedSentences(vocabData.ngramSeedSentences)`, load initial enrolled counts & `LearningMeterStats`. Close `vsrEngine` in `DisposableEffect`.
-- Keep front camera active in `WORD_MODE`, `EMERGENCY_MENU`, and `RECORDER_MODE`:
-  - `WORD_MODE`: feed `controller.onTelemetry(frame)`; feed `visualVad` ONLY when `controller.uiState.value.fsmState.isLipVadEnabled`; dispatch `VadSpeechStarted` and `onClipCaptured(clip)` to `controller`.
-  - `EMERGENCY_MENU`: feed `emergencyGazeDriver.onTelemetry(frame)` -> `controller.onEvent(LazarusEvent.EmergencyPhraseSelected(phrase.id, phrase.textFor(locale)))` (immediate single-dwell speech, locked by Vivek!).
-  - `RECORDER_MODE`: keep existing Step 3 `recorderBuffer` logic 100% intact!
-  - Sync `emergencyGazeDriver.applyCalibration(gazeSelector.getCalibrationProfile())` whenever calibration completes.
-- Speech callback: `onSpeak = { text, locale, phraseId -> ttsManager.speakConfirmed(text, locale, phraseId) }`; notify `controller.onEvent(LazarusEvent.SpeechFinished)` when `ttsStatus.isSpeaking` flips `true -> false`.
-- Wire UI:
-  - `LazarusTopBar(usbConnected = uiState.usbConnected, onOpenDiagnostics = { showDiagnostics = true })`
-  - `WordModeScreen(uiState = uiState, speakChipGazeProgress = speakChipProgress, ...)`
-  - `EmergencyMenuScreen(..., gazeState = emergencySnap.gazeState, gazeSlotPhrases = emergencySnap.visiblePhrases, gazePageIndex = emergencySnap.currentPage, gazeTotalPages = emergencySnap.totalPages, onNextGazePage = { emergencyGazeDriver.nextPage() })`
-  - `DemoDiagnosticsSheet`: Engine mode toggle (`Hybrid` / `Engine B` / `Engine A`), Vocab preset toggle (`Core 40` / `Core 25`), **"Enroll Recorded Train Clips"** button (`RecordedClipEnroller.enrollFromDisk(...)` -> `vsrEngine.enrollSeedClip(...)` on `Dispatchers.IO`), **"Run ONNX Benchmark (20×)"** (`runAssetBenchmark(context, "models/vsr_encoder_int8.onnx")`), **"Recalibrate Gaze (5s)"**, **"Clear Sentence"**.
-- Launch extras:
-  - Keep `--es start_mode word|emergency|recorder` and `--ez dump_crops true`.
-  - Add `--ez skip_calib true` -> calls `controller.skipCalibration()` on startup (for automated UI smoke tests!).
-  - Add `--ez run_onnx_bench true` -> launches `Dispatchers.IO` `runAssetBenchmark(context, "models/vsr_encoder_int8.onnx")` on startup (emits `LAZARUS_BENCH` logcat line for `android/scripts/run_onnx_bench_adb.py`!).
-
-### Step C — Build APK & Run Real Phone Verification on `RMX5108` (DO NOT TOUCH `RMX3392`!)
-*(Note: Ensure `face_landmarker.task` and `vsr_encoder_int8.onnx` are staged locally in `android/app/src/main/assets/models/` — gitignored! On `vivek-pc`, both are already staged in `D:\projects\Lazarus-app\android\app\src\main\assets\models\`. On `utkarsh-pc`, copy/download via `android/scripts/download_models.ps1` + model zip.)*
-1. `cd android; .\gradlew.bat :core-vision:test :core-gaze:test :core-lm:test :core-vsr:test :app:testDebugUnitTest :app:assembleDebug`
-2. Verify APK hygiene: `python android/scripts/demo_preflight.py --repo-only --apk android/app/build/outputs/apk/debug/app-debug.apk`
-3. Install on `RMX5108` (`VCU4AAP7KVN7FQGQ`):
-   - `adb -s VCU4AAP7KVN7FQGQ install -r android/app/build/outputs/apk/debug/app-debug.apk`
-4. Run REAL ONNX benchmark on `RMX5108` and log measured ms in Section 5 below:
-   - `python android/scripts/run_onnx_bench_adb.py --serial VCU4AAP7KVN7FQGQ`
-5. Run 3x E2E smoke test on `RMX5108`:
-   - `python android/scripts/run_finish_line_3x.py --serial VCU4AAP7KVN7FQGQ --runs 3 --out-dir C:/Temp/lazarus-rmx5108-e2e`
-6. Run live gaze check on `RMX5108` with Utkarsh (`python android/scripts/gaze_accuracy_test.py --serial VCU4AAP7KVN7FQGQ --mode both`).
-7. When Vivek signals `RMX3392` is plugged back in with his recordings:
-   - Pull clips OUTSIDE repo: `powershell -File android/scripts/pull_and_eval.ps1 -Serial EILZRCFQLZIZ6H6P -User vivek -OnnxPath <local_int8_onnx>`
-   - Run `recording_audit.py`, `check_android_parity.py`, `vocab_and_oov_advisor.py`, `learning_curve_eval.py`, `sentence_lm_eval.py`
-   - Decide **40 vs 25 words WITH VIVEK** based on real held-out Top-3 accuracy, calibrate `OovThresholds`, verify all 8 Finish Line criteria on `RMX3392` in Airplane Mode (3 consecutive runs, 0 crashes), update `BUILD_LOG.md`, tag `v1.0-core-demo`, and STOP for Vivek's OK!
+### Done & Verified on `main` + `RMX3392`
+- **All 7 Android modules fully implemented, unit-tested, and integrated in `MainActivity.kt`:**
+  - **`:core-contracts`** *(locked)*: `VisionContracts.kt`, `GazeContracts.kt` (Centre Re-Arm `900 ms`), `VsrContracts.kt` (`768-D`, `T=29`), `StateContracts.kt`.
+  - **`:core-vision`**: `FrontCameraView`, `FaceLandmarkerEngine`, `OneEuroFilter`, `LoadGovernor`, `MouthRoiExtractor` (`0.78` scale), `ArticulatoryExtractor` (128-D), `VisualVad` (5f pre-roll), `GazeRawExtractor`. **Verified live on `RMX3392`**: `24.9–27 fps` GPU, `22–27 ms` median.
+  - **`:core-gaze`**: `GazeSelectorImpl.kt` (5s calib, blink gate, L/C/R/Up dwell, **Centre Re-Arm Rule**, Speak chip, double-blink) — **34/34 `:core-gaze:test` PASS** (JVM; live phone gaze test next!).
+  - **`:core-lm`**: `IcuNgramLm.kt` (Add-k trigram/bigram/unigram, 40 canonical ICU seeds, online inc + exact Undo dec) — **`:core-lm:test` PASS**.
+  - **`:core-vsr`**: `ArticulatoryDtwMatcher`, `PersonalClassifier` (**calibrated `80/20` Hybrid A+B**), `OovRejectionGate` (**calibrated on Vivek's 321 real clips**: `tauSimA=0.840`, `tauSimB=0.990`, `tauSimHybrid=0.868`, `tauMinMargin=0.002`, `tauTop3SoftmaxMass=0.08`), `OnnxVisualEncoder` (**optional XNNPACK EP + CPU fallback + configurable threads**), `OnnxBenchmarkRunner`, `LazarusDao`, `LazarusDatabase`, `PersonalizationRepository` (Room + InMemory + atomic Undo + idempotent `clearSeedExemplars`), `WordVsrEngineImpl`.
+  - **`:app`**: `MainActivity.kt` (full Steps 4–7 integration: `LazarusRuntime`, `ModeFrameRouter`, `DiagnosticsHost`, `LaunchOptions`, Hero `WordModeScreen`, hands-free `EmergencyMenuScreen`, `RecorderScreen`, idempotent seed re-enrollment), `VocabRepository` (all 40 canonical seeds in EN/HI/KN — 120/120 tested!), `OfflineTtsManager` (24 bundled EN/HI/KN WAVs + offline Android TTS), `ClipRecordingStore` (`encodeDefaults=true`), `RecordedClipEnroller` (clean `CORE_25_WORD_IDS` strictly inside `core_40_words`), `CalibrationProfileStore`, `GazeTelemetryLogger`, `LazarusViewModel` (`LazarusStateController`), `HeroWordModeWidgets`, `GazeCalibrationOverlay`, `DemoDiagnosticsSheet`, `EmergencyGazeHelper`, `EmergencyGazeDriver`, `LazarusHeader`.
+  - **`ml-python/` & `android/scripts/`**: `eval_suite.py`, `check_android_parity.py`, `vocab_and_oov_advisor.py`, `learning_curve_eval.py`, `recording_audit.py`, `sentence_lm_eval.py`, `pull_and_eval.ps1`, `metrics_report_harness.py`, `run_onnx_bench_adb.py`, `compare_onnx_bench.py`, `gaze_accuracy_test.py`, `demo_preflight.py`, `smoke_e2e_core.py`, `run_finish_line_3x.py`, `docs/DEMO_RUNBOOK.md`.
+- **Integrated APK Verified Live on `RMX3392` (`EILZRCFQLZIZ6H6P`):**
+  - `demo_preflight.py --repo-only --apk`: **PASS** (0 tracked binaries, 40/60/8/40 vocab, 24 non-empty WAVs, `.task` & `.onnx` uncompressed `ZIP_STORED`).
+  - Cold launch on `RMX3392` (`--ez skip_calib true`): `TotalTime=2494 ms`, `FaceLandmarkerEngine initialized delegate=GPU ready=true`, Hero Word Mode rendering at **`GPU 27 fps · 27 ms`**, zero crashes/errors.
+  - Real on-device ONNX INT8 benchmark (`run_onnx_bench_adb.py`, CPU EP `threads=4`): **`317.3 ms` median / `321.5 ms` mean / `394.6 ms` p90** (`dim=768`, `norm=1.000000`). **Next:** rebuild with newly merged XNNPACK EP + calibrated `OovThresholds` + `80/20` hybrid and re-benchmark on `RMX3392`!
 
 ---
 
-## 1b. Live Dispatch (20:26, boss utkarsh-pc/claude)
-- Merged: bb92, ccf7, 95a2 (+ review reports 46ad, 372d). In review: 71eb (neon), dc7d (neon), 17df (utkarsh-pc/claude), 14c0 (utkarsh-pc/codex-luna).
-- MainActivity split into 4 NEW-file pieces (no shared files): p1 `LazarusRuntime.kt` (vivek-pc/codex-sol `a24f`), p2 `ui/DiagnosticsHost.kt` (vivek-pc/codex-terra `f749`), p3 `ModeFrameRouter.kt` (vivek-pc/codex-luna `b01a`), p4 `LaunchOptions.kt` (utkarsh-pc/codex-sol `dcd5`). **Final assembly of `MainActivity.kt` only after p1-p4 + 71eb merge** -> `utkarsh-pc/utkarsh-neon`.
-- After assembly: `smoke_e2e_core.py` update (utkarsh-pc/codex-luna), APK build + RMX5108 ONNX bench / 3x smoke / gaze check, then `docs/DEMO_RUNBOOK.md` (after phone test passes).
+## 2. Real Measured Numbers — Vivek's Face on `RMX3392` (Android 14)
 
-## 2. Ready Backlog (For Idle Workers — Keep All Workers Busy!)
-*NOTE: Remember `vivek-pc` Codex quota resets at **20:17 IST** (use them heavily for Kotlin/Gradle tasks!). Use `utkarsh-pc/utkarsh-neon` for UI/integration/code review and `utkarsh-pc/codex-*` for Python/ADB tooling!*
-1. **MainActivity.kt full integration** (after `ccf7` + `71eb` + `95a2` merge) → `utkarsh-pc/utkarsh-neon` or `vivek-pc/codex-sol` (spec in Section 1 Step B above).
-2. **Smoke test update (`android/scripts/smoke_e2e_core.py`)** (after `MainActivity.kt` integrates `--ez skip_calib true` and Hero Word Mode UI) → `utkarsh-pc/codex-luna`: ensure `smoke_e2e_core.py` passes `--ez skip_calib true` on launch and verifies the Diagnostics gear button + Emergency gaze bar + Word Mode UI cleanly on `RMX5108`!
-3. **ONNX INT8 vs FP32 phone benchmark comparison script enhancement** → `utkarsh-pc/codex-terra`: if `vsr_encoder_int8.onnx` latency on `RMX5108` > 200 ms, test `vsr_encoder_fp32.onnx` too and compare real ms & cosine parity.
-4. **Offline Kannada/Hindi built-sentence template expansion (`VocabRepository.kt`)** → `vivek-pc/codex-luna` (after `dc7d`): ensure all 40 canonical `ngram_seed_sentences` translate cleanly to natural Hindi & Kannada for Word Mode preview & speech.
-5. **Final Judge Demo Runbook (`docs/DEMO_RUNBOOK.md`)** → `utkarsh-pc/codex-terra` (only AFTER `RMX5108` test passes; obeys strict pitch rules: never "first", "world's first", "novel", "breakthrough"; clearly notes healthy-volunteer prototype, not medical device).
+### A. Real Held-Out Lip-Reading Evaluation (321 Real Clips on `RMX3392`)
+*Dataset pulled outside repo (`%TEMP%\lazarus-vivek-eval-20261211\vivek`): **200 Train** (5 takes × 40 words), **81 Test** (2–3 takes × 40 words), **40 OOV** (36 unseen words + 4 still/blink controls). Audit: **40/40 words healthy, 0 corrupt/dark/flat clips**. ONNX INT8 vs FP32 real-clip parity (`check_android_parity.py`): `cosine = 0.997415`, `max_abs_diff = 0.011314`, `norm = 1.000000` (**PASS**).*
 
----
+| Model / Configuration | Vocab Size | Held-Out Test Clips | Top-1 Accuracy | Top-3 Accuracy | OOV Rejection (at FR) |
+|---|---|---:|---:|---:|---|
+| Engine A (`vsr_encoder_int8.onnx`, 768-D, no LM) | 40 words | 81 | **40.7%** | **69.1%** | 37.5% @ 9.9% FR (`tau=0.844`) |
+| Engine B (Sakoe-Chiba DTW, 128-D, no LM) | 40 words | 81 | **18.5%** | **34.6%** | 22.5% @ 8.6% FR (`tau=0.993`) |
+| Hybrid A+B (65/35, no LM) | 40 words | 81 | **42.0%** | **71.6%** | — |
+| **Hybrid A+B (80/20, calibrated, no LM)** | **40 words** | **81** | **39.5%** | **74.1%** | **45.0% @ 9.9% FR** (`tau=0.868`) / **62.5% @ 13.6% FR** (`tau=0.890`) |
+| **Hybrid A+B (80/20, calibrated, no LM)** | **25 words (`Core-25`)** | **50** | **54.0%** | **80.0%** | **42.5% @ 8.0% FR** / **50.0% @ 14.0% FR** |
+| Hybrid A+B + ICU N-gram LM *(canonical seed sentences, 264 combos)* | 40 words | 264 combos | **76.6%** *(+39.4 pts)* | **87.2%** *(+31.5 pts)* | Full-sentence Top-3: `17.4% → 65.2%` (`"i need blanket"`: `0/8 → 8/8`) |
 
-## 3. Complete Inventory — What Is Done & Verified on `main`
+### B. Real 1-to-5-Shot Personalization Learning Curve (Engine A, 81 Held-Out Test Clips, 40 Words)
+| Enrolled Takes / Word | Top-1 | Top-3 | Mean Correct Rank |
+|---:|---:|---:|---:|
+| 1 take | 27.2% | 43.2% | 10.54 |
+| 2 takes | 32.1% | 51.9% | 7.07 |
+| 3 takes | 33.3% | 60.5% | 5.30 |
+| 4 takes | 37.0% | 66.7% | 4.88 |
+| **5 takes** | **40.7%** | **69.1%** | **4.63** *(+25.9 pts Top-3)* |
 
-| Module / Area | Files Merged on `main` | Verification Status |
+*Standout real recovery examples (rank from 1→5 takes): `worse` (`25→5→1→1→1` and `29→8→2→1→1`), `family` (`37→2→1→2→1`), `medicine` (`38→5→2→2→1`).*
+
+### C. Real On-Device Performance (`RMX3392`, Android 14)
+| Metric | Measured Value | Condition |
 |---|---|---|
-| **`:core-contracts`** *(locked)* | `VisionContracts.kt`, `GazeContracts.kt` (Centre Re-Arm `900ms`), `VsrContracts.kt` (`768-D`, `T=29`), `StateContracts.kt` | Verified & locked |
-| **`:core-vision`** | `FrontCameraView`, `FaceLandmarkerEngine`, `OneEuroFilter`, `LoadGovernor`, `MouthRoiExtractor` (`0.78` scale), `ArticulatoryExtractor` (128-D), `VisualVad` (5f pre-roll), `GazeRawExtractor`, `VisionPipelineUnitTest` | **VERIFIED ON `RMX3392`** (`24.9 fps` GPU, `22-27 ms` median) + `:core-vision:test` PASS |
-| **`:core-gaze`** | `GazeSelectorImpl.kt`, `GazeSelectorImplTest.kt` (5s calib, blink gate, L/C/R/Up dwell, **Centre Re-Arm Rule**, Speak chip, double-blink, 10×2-min Midas sim 0 FP) | **34/34 `:core-gaze:test` PASS** (JVM; phone test pending) |
-| **`:core-lm`** | `IcuNgramLm.kt`, `IcuNgramLmTest.kt` (Add-k trigram/bigram/unigram, canonical ICU seeds, online inc + exact Undo dec) | **`:core-lm:test` PASS** (JVM) |
-| **`:core-vsr`** | `ArticulatoryDtwMatcher.kt`, `PersonalClassifier.kt`, `OovRejectionGate.kt`, `OnnxVisualEncoder.kt`, `OnnxBenchmarkRunner.kt`, `LazarusDao.kt`, `LazarusDatabase.kt`, `PersonalizationRepository.kt` (Room + InMemory + atomic Undo), `WordVsrEngineImpl.kt` + unit tests | **All `:core-vsr:test` PASS** (JVM; ONNX phone latency test pending) |
-| **`:app` (Steps 1–3 + Batch 2)** | `VocabRepository`, `OfflineTtsManager` (24 bundled EN/HI/KN Piper/MMS WAVs + Android TTS), `ClipRecordingStore`, `RecorderScreen`, `RecordedClipEnroller`, `CalibrationProfileStore`, `GazeTelemetryLogger`, `LazarusViewModel` (`LazarusStateController`, 31/31 tests), `HeroWordModeWidgets` + `GazeCalibrationOverlay` (12/12 tests), `DemoDiagnosticsSheet`, `EmergencyGazeHelper` (8/8 tests), `EmergencyMenuScreen` (gaze bar), `LazarusHeader` (diagnostics gear) | **Steps 1–3 VERIFIED ON `RMX3392`**; all new `:app` JVM unit tests PASS; `MainActivity.kt` wiring next |
-| **`ml-python/` & `android/scripts/`** | `eval_suite.py` (5/5), `check_android_parity.py` (8/8), `vocab_and_oov_advisor.py` (4/4), `learning_curve_eval.py` (7/7), `recording_audit.py` (3/3), `sentence_lm_eval.py` (5/5), `pull_and_eval.ps1`, `metrics_report_harness.py` (3/3), `run_onnx_bench_adb.py` (5/5), `gaze_accuracy_test.py` (4/4), `demo_preflight.py` (10/10), `smoke_e2e_core.py`, `run_finish_line_3x.py` (4/4) | **ALL Python unit tests PASS** |
+| Cold launch `WaitTime` (Integrated Steps 4–7 APK) | **`2,509 ms`** (`TotalTime 2,494 ms`) | `adb shell am start -W --ez skip_calib true`, `RMX3392` |
+| MediaPipe FaceLandmarker GPU live throughput | **`24.9–27 fps`** (`22–27 ms` median, `34–35 ms` p90) | `RMX3392` live front cam, `480×640` upright |
+| Built-sentence offline Android TTS (`"I need water"`) | **`145 ms`** to `onStart`, 0 errors | `en-IN` offline on `RMX3392` |
+| Offline Emergency WAV playback (EN/HI/KN) | **0 errors** across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
+| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T)** | **Median `317.3 ms`, Mean `321.5 ms`, P90 `394.6 ms`** (`min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000`) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` |
+| ONNX INT8 Encoder (XNNPACK EP) | *Pending re-test right after rebuild* | Merged in `t261211-2114-53a0` |
+| Live Gaze 30-pick accuracy & 2-min 0-FP Midas check | *Pending live run with Vivek on `RMX3392`* | `gaze_accuracy_test.py --serial EILZRCFQLZIZ6H6P --mode both` |
+| Finish Line 3× Consecutive Airplane Mode Run | *Pending live run with Vivek on `RMX3392`* | Gates 1–8 on `RMX3392` before tagging `v1.0-core-demo` |
+
+---
+
+## 3. In-Flight Tasks & Remaining Critical Path
+
+### Currently Running on Swarm
+- `t261211-2114-c7d3` (`utkarsh-pc/codex-terra`): `FinishLineFlowSimulationTest.kt` (full JVM end-to-end state machine + VSR + LM + Gaze simulation).
+- `t261211-2116-0a6d` (`utkarsh-pc/codex-sol`): Python regression tests for omitted `meta.json` defaults (`ml-python/`).
+- `t261211-2116-fb44` (`utkarsh-pc/utkarsh-neon`): Peer code review of `MainActivity.kt` + Hero Word/Emergency UI audit & polish.
+- `t261211-2117-281e` (`vivek-pc/codex-terra`): `:core-lm` Finish Line demo sentences & Undo unit tests.
+- `t261211-2117-e520` (`vivek-pc/codex-sol`): `:core-gaze` Finish Line scenarios & Centre Re-Arm stress tests.
+
+### Remaining Critical Path to `v1.0-core-demo`
+1. **Rebuild & Reinstall Calibrated + XNNPACK APK on `RMX3392`:** Run full Gradle test suite (`:core-vision:test :core-gaze:test :core-lm:test :core-vsr:test :app:testDebugUnitTest :app:assembleDebug`), install on `RMX3392`, re-run `run_onnx_bench_adb.py` (compare XNNPACK vs CPU EP), and run `run_finish_line_3x.py` smoke check.
+2. **Decide 40 vs 25 Words WITH VIVEK:** Core-40 (`74.1%` isolated Top-3 / `87.2%` LM-assisted) vs Core-25 (`80.0%` isolated Top-3 before LM); both toggleable in Diagnostics.
+3. **Enroll Vivek's 200 Train Clips on `RMX3392`** (Settings → Enroll Recorded Train Clips — now idempotent via `clearSeedExemplars`).
+4. **Live Gaze Test + All 8 Finish Line Gates in Airplane Mode on `RMX3392`** (3 consecutive crash-free runs).
+5. **Log Final Numbers, Tag `v1.0-core-demo`, and STOP for Vivek's Explicit OK** before any stretch work on `feat/advanced-mode`.
 
 ---
 
 ## 4. Stack & Versions (Phone-Proven on `RMX3392`)
 Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.0)` · `minSdk 28` · Compose BOM `2026.02.01` · CameraX `1.6.2` · MediaPipe `tasks-vision:1.2.0` (`noCompress += "task"`) · ONNX Runtime Android `1.32.0` (`arm64-v8a`, `noCompress += "onnx"`) · Room `2.8.5` + KSP `2.3.15` · OkHttp `4.12.0` · Kotlinx Serialization `1.8.1`.
-*(Note: `utkarsh-pc` workers running Gradle need `ANDROID_HOME` set to local Android SDK; Gradle auto-provisions JDK 25.)*
 
----
-
-## 5. Real Measured Numbers (`RMX3392`, Android 14)
-
-| Metric | Measured Value | Scope / Condition |
-|---|---|---|
-| Cold launch `WaitTime` (Step 1 / Step 2 / Step 3) | `1,609 ms` / `1,496 ms` / `1,827 ms` | `adb shell am start -W`, `RMX3392` |
-| Built-sentence Android TTS (`"I need water"`) | `145 ms` to `onStart`, 0 errors | `en-IN` offline on `RMX3392` |
-| Offline Emergency WAV playback (EN/HI/KN) | `0` errors across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
-| MediaPipe FaceLandmarker GPU throughput | **`24.9 fps`** (out of `24.9` cam fps) | `RMX3392` live front cam, `480×640` upright |
-| MediaPipe FaceLandmarker GPU latency | **median `22–27 ms`, p90 `34–35 ms`** | `RMX3392` across 5×5s windows |
-| V-VAD silent capture & crop check | 5 auto-clips + 11 crops upright, un-mirrored | Widened scale ratio `0.55 -> 0.78`, visually confirmed in Step 3 |
-| Real ONNX phone latency (`vsr_encoder_int8.onnx`) | *Untested yet* | Next: run `run_onnx_bench_adb.py` on `RMX5108`, then `RMX3392` |
-| Real VSR Top-1/Top-3 accuracy on Vivek's face | *Untested yet* | Pending Vivek's recording session on `RMX3392` |
-| Real Gaze 30-pick & 2-min 0-FP phone test | *Untested yet* | Next: run `gaze_accuracy_test.py` on `RMX5108`, then `RMX3392` |
-
----
-
-## 6. Review Log (Epoch 2: `vivek-pc/neon`) & Open Problems
-- **Rounds 1–12 (18:59–19:53 IST):** Merged **22 verified tasks** across both PCs (all core modules + 13 Python/ADB verification tools), rejected 6 (3 stale pre-work gate, 1 unverified LM with bigram test bug, 1 unverified `WordVsrEngineImpl` with `AssertFalse` typo, 1 timed-out 45m `60bc` replaced cleanly by `08d7` on `vivek-pc`).
-- **Epoch 3 Failover (19:56 IST):** `vivek-pc/neon` hit `7%` Gemini 5h quota (resets `20:49 IST`); swarm watchdog auto-switched boss to `utkarsh-pc/claude` (epoch 3). Backup order updated to `vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude`.
-- **Open Problems:**
-  1. `utkarsh-pc/utkarsh-neon` needs `"utkarsh-neon"` added to `boss_capable` in `utkarsh-pc.json` (via `swarm setup` on `utkarsh-pc`) so it can also accept boss failovers.
-  2. Offline arbitrary Kannada sentences in Word Mode still need `kn-IN` Google Speech offline pack on `RMX3392` (Emergency Kannada works 100% offline via bundled MMS WAVs).
-  3. `RMX3392` is currently unplugged while Vivek records/tests; do NOT target it until Vivek says it is reconnected.
+## 5. Open Problems
+1. **Offline arbitrary Kannada sentences in Word Mode** still need the `kn-IN` Google Speech offline pack on `RMX3392` (`isLanguageAvailable=1` unverified offline); **Emergency Kannada works 100% offline** via bundled MMS WAVs (`clips/kn/P01..P08.wav`).
+2. **ONNX INT8 CPU latency (`317 ms` median)** is slightly above our `<250 ms` ideal target; testing newly merged XNNPACK EP next (and FP32 if needed).
+3. **Live Gaze & 3× Airplane Mode Finish Line verification on `RMX3392`** are the final remaining live gates before tagging `v1.0-core-demo`.

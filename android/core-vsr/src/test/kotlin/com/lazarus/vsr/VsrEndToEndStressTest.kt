@@ -59,6 +59,8 @@ class VsrEndToEndStressTest {
     @Test
     fun confirmationsPersonalizeShiftedBlanketStyleToTopOne() = runTest {
         val engine = enrolled(VsrEngineMode.PRETRAINED_ONLY, InMemoryPersonalizationRepository())
+        // Synthetic MarkerEncoder shifted-style test sits at cosine ~0.60, below real Vivek-clip default tauSimEngineA=0.840.
+        engine.setOovThresholds(OovThresholds(tauSimEngineA = 0.4f, tauSimHybrid = 0.4f, tauSimEngineB = 0.4f))
         val heldOut = clip(SHIFTED_HELD_OUT)
         val before = candidates(engine.predict(heldOut, emptyList()))
         assertNotEquals("blanket", before.top3.first().wordId)
