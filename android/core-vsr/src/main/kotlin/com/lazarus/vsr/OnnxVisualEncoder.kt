@@ -10,7 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.FloatBuffer
 import java.util.Collections
-import kotlin.math.round
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 interface VisualEmbeddingExtractor {
@@ -33,7 +33,7 @@ object OnnxVisualPreprocessor {
         if (frameCount <= 0) return IntArray(0)
         if (frameCount == 1 || targetFrames == 1) return IntArray(targetFrames)
         return IntArray(targetFrames) { i ->
-            round(i.toDouble() * (frameCount - 1) / (targetFrames - 1)).toInt().coerceIn(0, frameCount - 1)
+            floor(i.toDouble() * (frameCount - 1) / (targetFrames - 1) + 0.5).toInt().coerceIn(0, frameCount - 1)
         }
     }
 

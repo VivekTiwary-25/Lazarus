@@ -5,25 +5,108 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.math.abs
-import kotlin.math.round
+import kotlin.math.floor
 import kotlin.math.sqrt
 
 class OnnxVisualPreprocessorTest {
     @Test
-    fun frameSamplingCoversEndpointsAndMatchesUniformRounding() {
+    fun frameSamplingHandlesEmptySingleFrameAndSingleTarget() {
         assertArrayEquals(intArrayOf(), OnnxVisualPreprocessor.sampleFrameIndices(0))
         assertArrayEquals(intArrayOf(), OnnxVisualPreprocessor.sampleFrameIndices(-1))
-        for (count in listOf(1, 12, 29, 45)) {
-            val indices = OnnxVisualPreprocessor.sampleFrameIndices(count)
-            assertEquals(29, indices.size)
-            assertEquals(0, indices.first())
-            assertEquals(count - 1, indices.last())
-            for (i in indices.indices) {
-                val expected = round(i * (count - 1) / 28.0).toInt()
-                assertEquals(expected, indices[i])
+        assertArrayEquals(IntArray(29), OnnxVisualPreprocessor.sampleFrameIndices(1, 29))
+        assertArrayEquals(intArrayOf(0), OnnxVisualPreprocessor.sampleFrameIndices(1, 1))
+        assertArrayEquals(intArrayOf(0), OnnxVisualPreprocessor.sampleFrameIndices(45, 1))
+    }
+
+    @Test
+    fun frameSamplingMatchesIntegerHalfUpForEveryLengthThroughSixty() {
+        // Includes former mismatches: 14, 15, 18, 19, 22, 23, 26, 27, 30,
+        // 31, 34, 35, 36, 38, 39, 42, 43.
+        for (count in 1..60) {
+            val expected = IntArray(29) { i -> (2 * i * (count - 1) + 28) / 56 }
+            val actual = OnnxVisualPreprocessor.sampleFrameIndices(count, 29)
+            assertArrayEquals("frames=$count", expected, actual)
+            assertEquals(0, actual.first())
+            assertEquals(count - 1, actual.last())
+        }
+        assertEquals(1, OnnxVisualPreprocessor.sampleFrameIndices(15, 29)[1])
+    }
+
+    @Test
+    fun floatingAndIntegerHalfUpAgreeForEveryLengthThroughTwoHundred() {
+        for (count in 1..200) {
+            val integer = IntArray(29) { i -> (2 * i * (count - 1) + 28) / 56 }
+            val floating = IntArray(29) { i -> floor(i.toDouble() * (count - 1) / 28.0 + 0.5).toInt() }
+            assertArrayEquals("half-up formulas frames=$count", integer, floating)
+            assertArrayEquals("sampler frames=$count", integer, OnnxVisualPreprocessor.sampleFrameIndices(count, 29))
+        }
+    }
+
+    @Test
+    fun fifteenFrameGoldenTensorPreservesCropOrderNormalizationAndBrightnessBits() {
+        val sampled = intArrayOf(
+            0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7,
+            8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14,
+        )
+        val frames = List(15) { frame ->
+            ByteArray(96 * 96) { index ->
+                val y = index / 96
+                val x = index % 96
+                if (y in 4..91 && x in 4..91) {
+                    (128 + (frame * 7 + (y - 4) * 3 + x - 4) % 80).toByte()
+                } else {
+                    (3 + (frame + y + x) % 17).toByte()
+                }
             }
         }
-        assertArrayEquals(intArrayOf(0), OnnxVisualPreprocessor.sampleFrameIndices(45, 1))
+        val actual = OnnxVisualPreprocessor.packTensor(frames)
+        assertArrayEquals(longArrayOf(1, 1, 29, 88, 88), OnnxVisualPreprocessor.INPUT_SHAPE)
+        assertEquals(29 * 88 * 88, actual.size)
+        assertArrayEquals(sampled, OnnxVisualPreprocessor.sampleFrameIndices(15, 29))
+
+        // Golden sum over the sampled crops only; > 2^24 so Float accumulation
+        // would lose integer precision. Derive the oracle independently of packTensor.
+        var pixelSum = 0.0
+        for (frame in sampled) {
+            for (y in 0 until 88) {
+                for (x in 0 until 88) {
+                    pixelSum += 128 + (frame * 7 + y * 3 + x) % 80
+                }
+            }
+        }
+        assertEquals(37_610_592.0, pixelSum, 0.0)
+        val clipMean = (37_610_592.0 / (29.0 * 88 * 88 * 255.0)).toFloat()
+        var out = 0
+        for (frame in sampled) {
+            for (y in 0 until 88) {
+                for (x in 0 until 88) {
+                    val pixel = 128 + (frame * 7 + y * 3 + x) % 80
+                    val expected = (pixel / 255f - clipMean) / 0.165f
+                    assertEquals(expected.toRawBits(), actual[out++].toRawBits())
+                }
+            }
+        }
+        val mean = actual.sumOf { it.toDouble() } / actual.size
+        assertTrue("mean=$mean", abs(mean) < 1e-5)
+
+        val changedBorders = frames.map { crop ->
+            ByteArray(crop.size) { index ->
+                val y = index / 96
+                val x = index % 96
+                if (y in 4..91 && x in 4..91) crop[index] else (255 - (crop[index].toInt() and 255)).toByte()
+            }
+        }
+        val borderTensor = OnnxVisualPreprocessor.packTensor(changedBorders)
+        // Crop values 128..207 become 153..232 without clamping. This fixture's
+        // Float residuals are exactly shift-invariant, not just within tolerance.
+        val shifted = frames.map { crop ->
+            ByteArray(crop.size) { index -> ((crop[index].toInt() and 255) + 25).toByte() }
+        }
+        val shiftedTensor = OnnxVisualPreprocessor.packTensor(shifted)
+        for (i in actual.indices) {
+            assertEquals(actual[i].toRawBits(), borderTensor[i].toRawBits())
+            assertEquals(actual[i].toRawBits(), shiftedTensor[i].toRawBits())
+        }
     }
 
     @Test
