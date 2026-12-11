@@ -105,16 +105,15 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 9
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 21:34:06)
-- **Reason:** boss PC vivek-pc down (2m ago)
+- **Epoch:** 10
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 21:35:57)
+- **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (0)
-- (none)
-
-### Queued / Running (4)
+### Waiting for Review (3)
 - `t261211-2126-3474` (vivek-pc/codex-sol): App Tests: Runtime, ModeFrameRouter & DiagnosticsCoordinator Edge-Case Tests (JVM)
 - `t261211-2131-bc9c` (utkarsh-pc/utkarsh-neon): Docs: 1-Page HACK-Z 2026 Pitch Script & Judge Cheat-Sheet
 - `t261211-2131-d0a9` (vivek-pc/codex-terra): Core-VSR: Calibrated Thresholds, Core-25 vs Core-40 Filtering & 20-Exemplar Eviction Stress Test
+
+### Queued / Running (1)
 - `t261211-2133-a42c` (utkarsh-pc/claude): Final Peer Review & Runbook Update: Verify Patched `MainActivity.kt` + XNNPACK Finding
