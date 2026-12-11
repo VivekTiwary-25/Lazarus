@@ -1,0 +1,47 @@
+{
+  "boss": {
+    "machine": "vivek-pc",
+    "agent": "opus",
+    "backup_order": [
+      "vivek-pc/opus",
+      "vivek-pc/vachana-claude"
+    ],
+    "note": "Primary boss + ordered backup bosses. Managed deterministically via swarm/boss/lease.json."
+  },
+  "routes": {
+    "routine": [
+      "openai-codex/gpt-6-luna",
+      "openai-codex/gpt-6.1-sol",
+      "xai-oauth/*",
+      "*/deepseek-v4.1-flash",
+      "*/muse-spark-*"
+    ],
+    "hard": [
+      "openai-codex/gpt-6.1-sol",
+      "openai-codex/gpt-6.1-terra",
+      "openai-codex/gpt-6-luna"
+    ],
+    "second": [
+      "google-antigravity/*",
+      "*/gemini-4-argon"
+    ]
+  },
+  "never_models": [
+    "*astra*"
+  ],
+  "settings": {
+    "active_poll_sec": 10,
+    "heartbeat_sec": 20,
+    "idle_poll_sec": 30,
+    "peer_stale_sec": 75,
+    "peer_dead_sec": 240,
+    "boss_dead_sec": 120,
+    "task_timeout_min": 45,
+    "low_usage_pct": 3,
+    "boss_low_pct": 10,
+    "usage_refresh_sec": 300,
+    "renotify_min": 30,
+    "worker_stall_sec": 90,
+    "repair_cooldown_min": 30
+  }
+}

@@ -1,0 +1,3 @@
+swarm build: Gemini Neon rebuild, 2026-12-11 (archive swarm-updated-2026-12-11_2.zip, 48/48 sim checks).
+Added to Lazarus for the HACK-Z swarm "lazarus". Master copy lives in VivekTiwary-25/swarm (once created).
+Removed from config/machines: vimlesh-pc, upendra-pc (AetherStream-only PCs).
