@@ -2,6 +2,8 @@ package com.lazarus.app
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.lazarus.app.data.CalibrationProfileStore
+import com.lazarus.app.data.GazeTelemetryLogger
 import com.lazarus.app.data.VocabRepository
 import com.lazarus.contracts.CalibrationStep
 import com.lazarus.contracts.CapturedClip
@@ -57,6 +59,8 @@ class LazarusStateController(
     private val activeVocabIds: List<String> = emptyList(),
     private val notSureDisplayMs: Long = NOT_SURE_DISPLAY_MS,
     private val speakingTimeoutMs: Long = SPEAKING_TIMEOUT_MS,
+    private val calibrationStore: CalibrationProfileStore? = null,
+    private val gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
 ) {
     private val lock = Any()
     private val engineMutex = Mutex()
@@ -68,6 +72,17 @@ class LazarusStateController(
     /** Hands-free Speak chip dwell ring, `0f..1f`. Always `0f` when the sentence is empty. */
     val speakChipGazeProgress: StateFlow<Float> = _speakChipGazeProgress.asStateFlow()
 
+    private val _lastPredictionLatencyMs = MutableStateFlow<Long?>(null)
+    /**
+     * Latency reported by the VSR engine for the most recent prediction it actually produced.
+     * `null` until a real prediction arrives; never fabricated (engine-failure fallbacks don't count).
+     */
+    val lastPredictionLatencyMs: StateFlow<Long?> = _lastPredictionLatencyMs.asStateFlow()
+
+    private val _isGazeCalibrated = MutableStateFlow(false)
+    /** True only after a saved profile was loaded or a valid calibration completed; false after skip. */
+    val isGazeCalibrated: StateFlow<Boolean> = _isGazeCalibrated.asStateFlow()
+
     /** Embeddings of the prediction currently shown as Top-3 cards (needed for learning). */
     private var pendingPrediction: VsrPredictionResult.Candidates? = null
     private var notSureJob: Job? = null
@@ -75,10 +90,51 @@ class LazarusStateController(
     /** Incremented whenever the FSM leaves INFERRING, so stale predictions are dropped. */
     private var inferenceGeneration = 0L
 
+    /** `centerArmed` as reported by the selector on the previous GAZE_CONFIRMING frame. */
+    private var lastObservedCenterArmed = false
+
     private val state: LazarusUiState get() = _uiState.value
+
+    private fun resetGazeTelemetry() {
+        gazeLogger.reset()
+        lastObservedCenterArmed = false
+    }
+
+    /**
+     * [GazeSelectorImpl] clears its arming flag in the same frame it confirms (to force re-arming for
+     * the next pick), so the confirming [GazeUiState] always reports `centerArmed=false`. A CENTER dwell
+     * only accumulates while armed, so for the telemetry line we report the flag the selector
+     * had on the frame before the confirmation. Non-confirming frames are passed through untouched.
+     */
+    private fun loggedGazeState(g: GazeUiState): GazeUiState {
+        if (g.confirmedZone == null) {
+            lastObservedCenterArmed = g.centerArmed
+            return g
+        }
+        val armed = lastObservedCenterArmed || g.centerArmed
+        lastObservedCenterArmed = false
+        return g.copy(centerArmed = armed)
+    }
 
     private inline fun mutate(block: (LazarusUiState) -> LazarusUiState) {
         _uiState.value = block(_uiState.value)
+    }
+
+    init {
+        // Calibrated users survive restarts: reuse the saved profile and skip straight to listening.
+        val saved = calibrationStore?.load(userId)
+        if (saved != null) {
+            gazeSelector.setCalibration(saved)
+            _isGazeCalibrated.value = true
+            mutate {
+                it.copy(
+                    fsmState = LazarusFsmState.LISTENING_LIPS,
+                    calibrationStep = CalibrationStep.COMPLETE,
+                    calibrationProgress = 1f,
+                    gazeState = idleGazeState(false),
+                )
+            }
+        }
     }
 
     // =================================================================== telemetry
@@ -94,6 +150,7 @@ class LazarusStateController(
 
         if (!frame.faceDetected) {
             gazeSelector.onFaceLost()
+            resetGazeTelemetry()
             _speakChipGazeProgress.value = 0f
             if (state.fsmState == LazarusFsmState.GAZE_CONFIRMING) {
                 mutate { it.copy(gazeState = idleGazeState(it.gazeState.centerArmed)) }
@@ -111,7 +168,7 @@ class LazarusStateController(
             LazarusFsmState.CALIBRATING -> {
                 val progress = gazeSelector.feedCalibrationFrame(gaze)
                 if (progress >= 1f) {
-                    finishCalibration()
+                    finishCalibration(valid = gazeSelector.lastCalibrationValid)
                 } else {
                     mutate {
                         it.copy(
@@ -141,6 +198,7 @@ class LazarusStateController(
                 if (state.mode != LazarusMode.WORD_MODE) return
                 val g = gazeSelector.processFrame(gaze, selectionActive = true)
                 mutate { it.copy(gazeState = g) }
+                gazeLogger.observe(loggedGazeState(g), frame.timestampMs)
                 when (g.confirmedZone) {
                     GazeZone.CENTER -> confirmByGaze(0)
                     GazeZone.LEFT -> confirmByGaze(1)
@@ -174,7 +232,7 @@ class LazarusStateController(
             LazarusEvent.StartCalibration -> startCalibration()
             is LazarusEvent.CalibrationCompleted -> {
                 gazeSelector.setCalibration(event.profile)
-                finishCalibration()
+                finishCalibration(valid = CalibrationProfileStore.isValid(event.profile))
             }
             LazarusEvent.VadSpeechStarted -> {
                 if (state.fsmState == LazarusFsmState.LISTENING_LIPS && state.mode == LazarusMode.WORD_MODE) {
@@ -206,11 +264,19 @@ class LazarusStateController(
     /** Skip gaze calibration and use [GazeSelectorImpl.DEFAULT_PROFILE]. */
     fun skipCalibration(): Unit = synchronized(lock) {
         gazeSelector.setCalibration(GazeSelectorImpl.DEFAULT_PROFILE)
-        finishCalibration()
+        finishCalibration(valid = false)
+        _isGazeCalibrated.value = false
+    }
+
+    /** Dismisses the "not sure" banner (e.g. on tap) without waiting for the auto-clear timer. */
+    fun dismissNotSure(): Unit = synchronized(lock) {
+        cancelNotSure()
+        if (state.notSureReason != null) mutate { it.copy(notSureReason = null) }
     }
 
     private fun startCalibration() {
         gazeSelector.startCalibration()
+        resetGazeTelemetry()
         dropCandidates()
         _speakChipGazeProgress.value = 0f
         mutate {
@@ -223,8 +289,20 @@ class LazarusStateController(
         }
     }
 
-    private fun finishCalibration() {
+    /**
+     * @param valid true if a usable calibration was applied: persists it and marks the gaze calibrated.
+     * A rejected calibration keeps the previous profile and the previous calibrated flag.
+     */
+    private fun finishCalibration(valid: Boolean) {
         gazeSelector.resetDwell()
+        if (valid) {
+            _isGazeCalibrated.value = true
+            try {
+                calibrationStore?.save(userId, gazeSelector.getCalibrationProfile())
+            } catch (e: Exception) {
+                // Persistence is best-effort (IO error / invalid profile); calibration still applies.
+            }
+        }
         mutate {
             it.copy(
                 fsmState = LazarusFsmState.LISTENING_LIPS,
@@ -254,17 +332,33 @@ class LazarusStateController(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                VsrPredictionResult.NotSure(reason = "ENGINE_ERROR", maxSimilarity = 0f, latencyMs = 0L)
+                null
             }
             synchronized(lock) {
-                if (generation == inferenceGeneration) onPrediction(result)
+                if (generation == inferenceGeneration) {
+                    // Engine failure: show NOT_SURE but record no latency (nothing was measured).
+                    if (result != null) {
+                        onPrediction(result)
+                    } else {
+                        onPrediction(
+                            VsrPredictionResult.NotSure(reason = "ENGINE_ERROR", maxSimilarity = 0f, latencyMs = 0L),
+                            recordLatency = false,
+                        )
+                    }
+                }
             }
         }
     }
 
-    private fun onPrediction(result: VsrPredictionResult) {
+    private fun onPrediction(result: VsrPredictionResult, recordLatency: Boolean = true) {
         if (state.fsmState != LazarusFsmState.INFERRING) return
         inferenceGeneration++
+        if (recordLatency) {
+            _lastPredictionLatencyMs.value = when (result) {
+                is VsrPredictionResult.Candidates -> result.latencyMs
+                is VsrPredictionResult.NotSure -> result.latencyMs
+            }
+        }
         when (result) {
             is VsrPredictionResult.Candidates -> {
                 val top3 = result.top3.take(3)
@@ -275,6 +369,7 @@ class LazarusStateController(
                 pendingPrediction = result
                 // Centre Re-Arm Rule: fresh dwell on every entry into GAZE_CONFIRMING.
                 gazeSelector.resetDwell()
+                resetGazeTelemetry()
                 _speakChipGazeProgress.value = 0f
                 mutate {
                     it.copy(
@@ -374,6 +469,7 @@ class LazarusStateController(
 
     private fun dropCandidates() {
         pendingPrediction = null
+        resetGazeTelemetry()
         gazeSelector.resetDwell()
         mutate { it.copy(top3Candidates = emptyList(), gazeState = idleGazeState(false)) }
     }
@@ -490,6 +586,8 @@ class LazarusViewModel(
     userId: String = "vivek",
     activeVocabIds: List<String> = emptyList(),
     scope: CoroutineScope? = null,
+    calibrationStore: CalibrationProfileStore? = null,
+    gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
 ) : ViewModel() {
     private val ownedScope: CoroutineScope? =
         if (scope == null) CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) else null
@@ -501,16 +599,21 @@ class LazarusViewModel(
         scope = scope ?: ownedScope!!,
         userId = userId,
         activeVocabIds = activeVocabIds,
+        calibrationStore = calibrationStore,
+        gazeLogger = gazeLogger,
     )
 
     val uiState: StateFlow<LazarusUiState> get() = controller.uiState
     val speakChipGazeProgress: StateFlow<Float> get() = controller.speakChipGazeProgress
+    val lastPredictionLatencyMs: StateFlow<Long?> get() = controller.lastPredictionLatencyMs
+    val isGazeCalibrated: StateFlow<Boolean> get() = controller.isGazeCalibrated
 
     fun onTelemetry(frame: FrameTelemetry) = controller.onTelemetry(frame)
     fun onEvent(event: LazarusEvent) = controller.onEvent(event)
     fun onClipCaptured(clip: CapturedClip) = controller.onClipCaptured(clip)
     fun clearSentence() = controller.clearSentence()
     fun skipCalibration() = controller.skipCalibration()
+    fun dismissNotSure() = controller.dismissNotSure()
     fun updateEngineMode(mode: VsrEngineMode) = controller.updateEngineMode(mode)
 
     override fun onCleared() {
@@ -524,10 +627,18 @@ class LazarusViewModel(
             onSpeak: (text: String, locale: SupportedLocale, phraseId: String?) -> Unit,
             userId: String = "vivek",
             activeVocabIds: List<String> = emptyList(),
+            calibrationStore: CalibrationProfileStore? = null,
+            gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                LazarusViewModel(vsrEngine, onSpeak, userId = userId, activeVocabIds = activeVocabIds) as T
+                LazarusViewModel(
+                    vsrEngine, onSpeak,
+                    userId = userId,
+                    activeVocabIds = activeVocabIds,
+                    calibrationStore = calibrationStore,
+                    gazeLogger = gazeLogger,
+                ) as T
         }
     }
 }
