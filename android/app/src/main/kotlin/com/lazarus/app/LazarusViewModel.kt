@@ -168,7 +168,15 @@ class LazarusStateController(
         when (state.fsmState) {
             LazarusFsmState.CALIBRATING -> {
                 val progress = gazeSelector.feedCalibrationFrame(gaze)
+                gazeLogger.observeDiagnostic(
+                    mode = "CALIB_${gazeSelector.currentCalibrationStep.name}",
+                    raw = gaze,
+                    fused = gazeSelector.lastFusedSignal(),
+                    state = null,
+                    profile = gazeSelector.getCalibrationProfile(),
+                )
                 if (progress >= 1f) {
+                    gazeSelector.lastCalibrationDiagnostics?.let { gazeLogger.logCalibration(it) }
                     finishCalibration(valid = gazeSelector.lastCalibrationValid)
                 } else {
                     mutate {
@@ -199,7 +207,15 @@ class LazarusStateController(
                 if (state.mode != LazarusMode.WORD_MODE) return
                 val g = gazeSelector.processFrame(gaze, selectionActive = true)
                 mutate { it.copy(gazeState = g) }
-                gazeLogger.observe(loggedGazeState(g), frame.timestampMs)
+                val logged = loggedGazeState(g)
+                gazeLogger.observe(logged, frame.timestampMs)
+                gazeLogger.observeDiagnostic(
+                    mode = "WORD",
+                    raw = gaze,
+                    fused = gazeSelector.lastFusedSignal(),
+                    state = logged,
+                    profile = gazeSelector.getCalibrationProfile(),
+                )
                 when (g.confirmedZone) {
                     GazeZone.CENTER -> confirmByGaze(0)
                     GazeZone.LEFT -> confirmByGaze(1)

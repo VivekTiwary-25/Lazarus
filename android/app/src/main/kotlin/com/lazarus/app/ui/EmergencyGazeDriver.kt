@@ -27,15 +27,31 @@ class EmergencyGazeDriver(
     private val lock = Any()
     private val pager = EmergencyGazePager(phrases)
     private var active = false
+    private var lastObservedCenterArmed = false
     private val mutableSnapshot = MutableStateFlow(pageSnapshot())
     val snapshot: StateFlow<EmergencyGazeSnapshot> = mutableSnapshot.asStateFlow()
 
     private fun pageSnapshot(gazeState: GazeUiState = GazeUiState(GazeZone.NONE, 0f, null, false, centerArmed = false)) =
         EmergencyGazeSnapshot(gazeState, pager.visibleSlotPhrases(), pager.currentPage, pager.totalPages)
 
+    private fun loggedGazeState(g: GazeUiState): GazeUiState {
+        if (g.confirmedZone == null) {
+            lastObservedCenterArmed = g.centerArmed
+            return g
+        }
+        val armed = lastObservedCenterArmed || g.centerArmed
+        lastObservedCenterArmed = false
+        return g.copy(centerArmed = armed)
+    }
+
+    private fun resetTracking() {
+        gazeLogger.reset()
+        lastObservedCenterArmed = false
+    }
+
     fun applyCalibration(profile: GazeCalibrationProfile) = synchronized(lock) {
         gazeSelector.setCalibration(profile)
-        gazeLogger.reset()
+        resetTracking()
         mutableSnapshot.value = pageSnapshot()
     }
 
@@ -43,7 +59,7 @@ class EmergencyGazeDriver(
         if (this.active != active || !active) {
             this.active = active
             gazeSelector.onFaceLost()
-            gazeLogger.reset()
+            resetTracking()
             mutableSnapshot.value = pageSnapshot()
         }
     }
@@ -51,7 +67,7 @@ class EmergencyGazeDriver(
     fun nextPage() = synchronized(lock) {
         pager.nextPage()
         gazeSelector.resetDwell()
-        gazeLogger.reset()
+        resetTracking()
         mutableSnapshot.value = pageSnapshot()
     }
 
@@ -60,12 +76,20 @@ class EmergencyGazeDriver(
             val raw = frame.gazeRawSignal
             if (!active || !frame.faceDetected || raw == null) {
                 gazeSelector.onFaceLost()
-                gazeLogger.reset()
+                resetTracking()
                 mutableSnapshot.value = pageSnapshot()
                 null
             } else {
                 val state = gazeSelector.processFrame(raw, selectionActive = true)
-                gazeLogger.observe(state, raw.timestampMs)
+                val logged = loggedGazeState(state)
+                gazeLogger.observe(logged, raw.timestampMs)
+                gazeLogger.observeDiagnostic(
+                    mode = "EMERGENCY",
+                    raw = raw,
+                    fused = gazeSelector.lastFusedSignal(),
+                    state = logged,
+                    profile = gazeSelector.getCalibrationProfile(),
+                )
                 val confirmedPhrase = state.confirmedZone?.let(pager::handleConfirmedZone)
                 mutableSnapshot.value = pageSnapshot(state)
                 confirmedPhrase

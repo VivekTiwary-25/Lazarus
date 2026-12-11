@@ -100,11 +100,20 @@ class LazarusRuntime internal constructor(
     )
 
     /** Idempotent for the same configuration; seeds are reloaded only when vocabulary changes. */
-    suspend fun initialize(preset: VocabPreset, mode: VsrEngineMode? = null) {
-        configure(preset, mode, updateControllerMode = true)
+    suspend fun initialize(
+        preset: VocabPreset,
+        mode: VsrEngineMode? = null,
+        loadSavedCalibration: Boolean = true,
+    ) {
+        configure(preset, mode, updateControllerMode = true, loadSavedCalibration = loadSavedCalibration)
     }
 
-    private suspend fun configure(preset: VocabPreset, mode: VsrEngineMode?, updateControllerMode: Boolean) {
+    private suspend fun configure(
+        preset: VocabPreset,
+        mode: VsrEngineMode?,
+        updateControllerMode: Boolean,
+        loadSavedCalibration: Boolean = true,
+    ) {
         check(!closed.get()) { "LazarusRuntime is closed" }
         withContext(runtimeJob) {
             configurationMutex.withLock {
@@ -132,9 +141,11 @@ class LazarusRuntime internal constructor(
                 mutableLearningStats.value = engine.getLearningStats(userId)
                 mutableEnrolledWordCounts.value = lifecycle.enrolledWordCounts()
                 if (!calibrationLoaded) {
-                    calibrationStore.load(userId)?.let {
-                        controller.onEvent(LazarusEvent.CalibrationCompleted(it))
-                        emergencyGazeDriver.applyCalibration(it)
+                    if (loadSavedCalibration) {
+                        calibrationStore.load(userId)?.let {
+                            controller.onEvent(LazarusEvent.CalibrationCompleted(it))
+                            emergencyGazeDriver.applyCalibration(it)
+                        }
                     }
                     calibrationLoaded = true
                 }

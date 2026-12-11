@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -154,23 +155,20 @@ private fun HandsFreeGazeBar(
     onPhraseConfirmed: (EmergencyPhrase) -> Unit,
     onNextPage: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Hands-Free Gaze", color = LazarusColors.Navy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            GazePill(
-                label = "Look ↑ Next (${pageIndex + 1}/$totalPages)",
-                progress = if (gazeState?.activeZone == GazeZone.UP_RETRY) gazeState.dwellProgress else 0f,
-                contentDesc = emergencyGazeNextPageContentDescription(pageIndex, totalPages),
-                onClick = onNextPage,
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        val upActive = gazeState?.activeZone == GazeZone.UP_RETRY
+        GazePill(
+            label = "Look ↑ Next Page (${pageIndex + 1}/$totalPages)",
+            progress = if (upActive) gazeState?.dwellProgress ?: 0f else 0f,
+            active = upActive,
+            contentDesc = emergencyGazeNextPageContentDescription(pageIndex, totalPages),
+            onClick = onNextPage,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            centered = true,
+        )
         Row(
             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             val zones = listOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT)
             val labels = listOf("← Left", "• Centre", "Right →")
@@ -182,12 +180,13 @@ private fun HandsFreeGazeBar(
                     label = labels[index],
                     detail = phraseText,
                     cue = if (active && zones[index] == GazeZone.CENTER && gazeState?.centerArmed == false) {
-                        "Hold/glance to arm"
+                        "Hold or glance to arm"
                     } else null,
                     progress = if (active) gazeState?.dwellProgress ?: 0f else 0f,
+                    active = active,
                     contentDesc = emergencyGazeSlotContentDescription(slotNames[index], phraseText),
                     onClick = { onPhraseConfirmed(phrase) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    modifier = Modifier.weight(1f).fillMaxHeight().heightIn(min = 88.dp),
                 )
             }
         }
@@ -203,14 +202,16 @@ private fun GazePill(
     modifier: Modifier = Modifier,
     detail: String? = null,
     cue: String? = null,
+    active: Boolean = false,
+    centered: Boolean = false,
 ) {
     val boundedProgress = progress.coerceIn(0f, 1f)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .clip(shape)
-            .background(LazarusColors.SoftMint)
-            .border(1.dp, LazarusColors.MintBorder, shape)
+            .background(if (active) LazarusColors.CardWhite else LazarusColors.SoftMint)
+            .border(if (active) 2.dp else 1.dp, if (active) LazarusColors.TealDeep else LazarusColors.MintBorder, shape)
             .semantics {
                 contentDescription = contentDesc
                 role = Role.Button
@@ -220,27 +221,42 @@ private fun GazePill(
             }
             .clickable(role = Role.Button, onClick = onClick),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(if (centered) Alignment.Center else Alignment.TopStart)
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             Text(
                 text = label,
                 color = LazarusColors.TealDeep,
-                fontSize = 11.sp,
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (detail != null) {
-                Text(detail, color = LazarusColors.Navy, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = detail,
+                    color = LazarusColors.Navy,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 18.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (cue != null) {
-                Text(cue, color = LazarusColors.MutedText, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(cue, color = LazarusColors.MutedText, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Box(
             Modifier.align(Alignment.BottomStart)
                 .fillMaxWidth(boundedProgress)
-                .height(3.dp)
-                .background(LazarusColors.Teal),
+                .height(5.dp)
+                .background(LazarusColors.TealDeep),
         )
     }
 }
