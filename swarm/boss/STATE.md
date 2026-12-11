@@ -105,13 +105,13 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 39
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 04:11:00)
+- **Epoch:** 40
+- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 04:21:06)
 - **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
 ### Waiting for Review (1)
-- `t261212-0356-911e` (utkarsh-pc/claude): UI Option A Glass (Task 2): Emergency Screen Restyle + Word Mode Review + RMX5108 Verification
+- `t261212-0411-f85e` (utkarsh-pc/utkarsh-neon): UI Option A Glass (Polish): Apply Claude's 4 Word Mode Review Fixes
 
 ### Queued / Running (0)
 - (none)

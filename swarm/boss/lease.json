@@ -1,12 +1,12 @@
 {
-  "epoch": 39,
+  "epoch": 40,
   "boss": "vivek-pc/neon",
   "backup_order": [
     "vivek-pc/neon",
     "utkarsh-pc/utkarsh-neon",
     "utkarsh-pc/claude"
   ],
-  "since": 1797028860.3759534,
+  "since": 1797029466.3756244,
   "switched_by": "vivek-pc",
   "reason": "manual switch via swarm boss"
 }
