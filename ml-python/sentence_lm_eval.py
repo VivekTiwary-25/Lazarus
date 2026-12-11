@@ -122,7 +122,7 @@ def evaluate(recordings, vocab, onnx=None, lm_alpha=0.20):
             else:
                 a = embedding(clip)
                 a_scores = np.array([0.6 * float(prototypes[w] @ a) + 0.4 * float(np.max(exemplars[w] @ a)) for w in words])
-                scores = 0.65 * zscore(a_scores) + 0.35 * zscore(b)
+                scores = 0.80 * zscore(a_scores) + 0.20 * zscore(b)
             visual[word].append(scores)
 
     totals = {name: {"top1": 0, "top3": 0, "sentence_top3": 0} for name in ("visual_only", "visual_lm")}

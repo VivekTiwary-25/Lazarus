@@ -5,6 +5,7 @@ import math
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -46,6 +47,41 @@ class SentenceLmEvalTest(unittest.TestCase):
         self.assertGreater(report["delta_lift"]["word_top1_accuracy"], 0)
         self.assertGreater(report["delta_lift"]["sentence_top3_pass_rate"], 0)
         self.assertEqual(report["results"]["visual_lm"]["sentence_top3_passes"], 2)
+
+    def test_onnx_hybrid_scores_before_lm_fusion(self):
+        records = {"train": [clip("a"), clip("b")],
+                   "test": [clip("a"), clip("b")], "oov": []}
+        records["train"][1]["crops"].fill(1)
+        records["train"][1]["art"].fill(2)
+
+        class FakeSession:
+            def run(self, outputs, inputs):
+                vector = np.zeros((1, 768), dtype=np.float32)
+                vector[0, int(inputs["video"])] = 1
+                return [vector]
+
+        ort = SimpleNamespace(InferenceSession=lambda *args, **kwargs: FakeSession())
+        visual_scores = []
+        original_rank = evaluator.rank
+
+        def capture_rank(words, visual, lm_scores, alpha):
+            if alpha == 0:
+                visual_scores.append((words, visual.copy()))
+            return original_rank(words, visual, lm_scores, alpha)
+
+        with patch.dict(sys.modules, {"onnxruntime": ort}), \
+             patch.object(evaluator, "preprocess_a", side_effect=lambda crops: crops[0, 0, 0]), \
+             patch.object(evaluator, "resample_b", side_effect=lambda art: art), \
+             patch.object(evaluator, "dtw_similarity", side_effect=lambda query, template: template[0, 0]), \
+             patch.object(evaluator, "rank", side_effect=capture_rank):
+            report = evaluator.evaluate(records, {"ngram_seed_sentences": ["a b"]}, onnx="fake.onnx")
+
+        self.assertEqual(report["visual_engine"], "hybrid")
+        self.assertTrue(visual_scores)
+        for words, scores in visual_scores:
+            self.assertEqual(words, ["a", "b"])
+            np.testing.assert_allclose(scores, [0.6, -0.6])
+            self.assertEqual(np.argmax(scores), 0)
 
     def test_only_test_clips_are_queries_and_combinations_count(self):
         records = {"train": [clip(w, 1) for w in ("i", "need", "water")],
