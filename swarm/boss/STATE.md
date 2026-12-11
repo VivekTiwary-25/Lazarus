@@ -15,10 +15,10 @@
 | 0 | Step 3 Data Recorder (`RecorderScreen` + `ClipRecordingStore`) | **DONE & VERIFIED ON `RMX3392`** (`1827 ms` cold launch, MediaPipe GPU live) | Orchestrator (`vivek-pc/neon`) |
 | 1 | 5 s gaze calibration | Running (`t261211-1854-606d` on `utkarsh-pc/claude`) | `utkarsh-pc/claude` |
 | 2 | Emergency card speaks offline on tap / full dwell (EN/HI/KN) | Tap **DONE on `RMX3392`** (24 Piper/MMS WAVs); dwell pending Step 6 | Done (tap) / Batch 2 (dwell) |
-| 3 | Word mode: `"I" -> "need" -> "blanket"`, Top-3 (Top-1 centre), gaze + Centre Re-Arm Rule, N-gram LM, explicit Speak chip | In progress (Batch 1 parallel tracks) | Orchestrator + all workers |
-| 4 | Learning loop: "Learning your lips" meter rises & hard word becomes right | In progress (`:core-vsr` Room + prototype) | `vivek-pc/codex-*` |
-| 5 | Safety: OOV word -> `"Not sure, try again"`, nothing spoken | In progress (`OovRejectionGate`) | `vivek-pc/codex-sol` |
-| 6 | Undo removes last pick & reverts learning + LM counts | In progress (`PersonalizationRepository` + `IcuNgramLm`) | `vivek-pc/codex-luna` + `utkarsh-pc/codex-luna` |
+| 3 | Word mode: `"I" -> "need" -> "blanket"`, Top-3 (Top-1 centre), gaze + Centre Re-Arm Rule, N-gram LM, explicit Speak chip | In progress (Engine A+B merged; Gaze/LM/Widgets running) | Orchestrator + all workers |
+| 4 | Learning loop: "Learning your lips" meter rises & hard word becomes right | Engine B + PersonalClassifier + Room DAO + Repo **MERGED** (`:core-vsr:test` pass) | `vivek-pc/codex-*` |
+| 5 | Safety: OOV word -> `"Not sure, try again"`, nothing spoken | `OovRejectionGate` **MERGED** (`20/20` `:core-vsr:test` pass) | `vivek-pc/codex-sol` |
+| 6 | Undo removes last pick & reverts learning + LM counts | Room Undo **MERGED**; `IcuNgramLm` requeued on `vivek-pc/codex-luna` (JDK 25) | `vivek-pc/codex-luna` |
 | 7 | Closer: Emergency phrase speaks in Hindi & Kannada offline | **DONE on `RMX3392`** (verified `P02` EN/HI/KN WAVs) | Done |
 | 8 | 3 consecutive full runs (1–7) on `RMX3392` in Airplane Mode, 0 crashes + tag `v1.0-core-demo` | Pending integration | Orchestrator |
 
@@ -85,16 +85,20 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 ## 6. Review Log & Open Problems
 
-- **Review Round 1 (18:59):** Rejected `t261211-1855-36b7`, `t261211-1855-939f`, `t261211-1855-34fc` (all 3 stopped on stale pre-work gate in `AGENTS.md`/`OPEN_DECISIONS.md`/`README.md` with zero code edits). Cleared gate with Vivek's authorization on `main` and requeued all 3 immediately (`4385 -> vivek-pc/codex-luna`, `3d4a -> vivek-pc/codex-terra`, plus `utkarsh-pc/codex-terra`).
+- **Review Round 1 (18:59):** Rejected `t261211-1855-36b7`, `t261211-1855-939f`, `t261211-1855-34fc` (all 3 stopped on stale pre-work gate in `AGENTS.md`/`OPEN_DECISIONS.md`/`README.md` with zero code edits). Cleared gate with Vivek's authorization on `main` and requeued all 3 immediately (`4385 -> vivek-pc/codex-luna`, `3d4a -> vivek-pc/codex-terra`, `ae3a -> utkarsh-pc/codex-terra`).
+- **Review Round 2 (19:06):** Merged `t261211-1900-ae3a` (`utkarsh-pc/codex-terra`: `ml-python/eval_suite.py` + `test_eval_suite.py`, 5/5 tests pass, owned paths verified, 0 binaries). Queued `check_android_parity.py + pull_and_eval.ps1` (`t261211-1906-b97b`) to `utkarsh-pc/codex-terra`.
+- **Review Round 3 (19:09):** Merged `t261211-1854-857e` (`vivek-pc/codex-sol`: `ArticulatoryDtwMatcher`, `PersonalClassifier`, `OovRejectionGate`, `EngineBClassifierTest`, 20/20 `:core-vsr:test` pass, 39.2 ms synthetic 100-word DTW on JVM, 0 binaries) AND `t261211-1859-3d4a` (`vivek-pc/codex-terra`: `OnnxVisualEncoder`, `OnnxVisualPreprocessor`, `OnnxVisualPreprocessorTest`, `:core-vsr:test` pass, 0 binaries). Immediately queued `OnnxBenchmarkRunner` (`t261211-1909-17c6` -> `vivek-pc/codex-terra`) and `EmergencyGazeHelper + smoke_e2e_core.py` (`t261211-1910-9211` -> `vivek-pc/codex-sol`).
+- **Review Round 4 (19:13–19:15):** Merged `t261211-1859-4385` (`vivek-pc/codex-luna`: Room DAO + PersonalizationRepository + atomic Undo, `:core-vsr:test` pass), `t261211-1906-b97b` (`utkarsh-pc/codex-terra`: `check_android_parity.py` + `pull_and_eval.ps1`, 8/8 unittest pass), and `t261211-1909-17c6` (`vivek-pc/codex-terra`: `OnnxBenchmarkRunner` + tests, `:core-vsr:compileDebugKotlin :core-vsr:test` pass). Rejected `t261211-1854-8080` (`utkarsh-pc/codex-luna` `IcuNgramLm` — Gradle hung on `utkarsh-pc` JDK 26 vs JDK 25 daemon + bigram test bug on line 270). Queued: verified `:core-lm` (`8bc7` -> `vivek-pc/codex-luna`), `RecordedClipEnroller` (`b2_7` -> `vivek-pc/codex-terra`), `vocab_and_oov_advisor.py` (`72ee` -> `utkarsh-pc/codex-terra`), and `metrics_report_harness.py` (`1728` -> `utkarsh-pc/codex-luna`).
 - **Open Problems:**
-  1. `utkarsh-pc/neon` is not registered in `swarm/config/machines/utkarsh-pc.json` yet — routed Word Mode UI widgets to `utkarsh-pc/codex-sol`.
-  2. Offline arbitrary Kannada sentences in Word Mode still need `kn-IN` Google Speech offline pack on `RMX3392` (Emergency Kannada works 100% offline via bundled MMS WAVs).
-  3. Ready for Vivek's recording session in the live Recorder tab on `RMX3392` whenever ready (40 Core words × 5 Train + 2 Test + OOV).
+  1. `utkarsh-pc` has JDK 26 installed while `android/gradle/gradle-daemon-jvm.properties` pins JDK 25 -> Gradle hangs on `utkarsh-pc`. Routing Kotlin/Gradle tasks to `vivek-pc` Codex workers (JDK 25, quota resets 20:17!) and Python/ADB/analysis tools to `utkarsh-pc` Codex workers; will verify `utkarsh-pc/claude` (`core-gaze`) & `utkarsh-pc/codex-sol` (`WordModeWidgets`) locally on `vivek-pc` JDK 25 during review!
+  2. `utkarsh-pc/neon` is not registered in `swarm/config/machines/utkarsh-pc.json` yet — routed UI widgets to `utkarsh-pc/codex-sol`.
+  3. Offline arbitrary Kannada sentences in Word Mode still need `kn-IN` Google Speech offline pack on `RMX3392` (Emergency Kannada works 100% offline via bundled MMS WAVs).
+  4. Ready for Vivek's recording session in the live Recorder tab on `RMX3392` whenever ready (40 Core words × 5 Train + 2 Test + OOV).
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
 - **Epoch:** 2
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-11 19:00:22)
+- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-11 19:15:05)
 - **Reason:** handover notes updated
 - **Backup order:** vivek-pc/neon, utkarsh-pc/claude, utkarsh-pc/codex-sol
 
@@ -103,9 +107,9 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 ### Queued / Running (7)
 - `t261211-1854-606d` (utkarsh-pc/claude): Core-Gaze: GazeSelectorImpl + Centre Re-Arm + 5s calib
-- `t261211-1854-8080` (utkarsh-pc/codex-luna): Core-LM: IcuNgramLm trigram predictor + Undo
-- `t261211-1854-857e` (vivek-pc/codex-sol): Core-VSR: Engine B DTW + PersonalClassifier + OOV gate
 - `t261211-1855-60bc` (utkarsh-pc/codex-sol): App UI: Hero WordModeWidgets + CalibrationOverlay
-- `t261211-1859-3d4a` (vivek-pc/codex-terra): Core-VSR: Engine A 29-frame preprocessor + ONNX wrapper
-- `t261211-1859-4385` (vivek-pc/codex-luna): Core-VSR: Room DAO + PersonalizationRepository + Undo
-- `t261211-1900-ae3a` (utkarsh-pc/codex-terra): ML-Python: Real-clip eval_suite.py + OOV calibrator
+- `t261211-1910-9211` (vivek-pc/codex-sol): Build Emergency Menu Gaze-Dwell Controller & Multi-Run E2E Phone Smoke Test Script
+- `t261211-1913-1728` (utkarsh-pc/codex-luna): Scripts: Build Phone Logcat Metrics & Finish-Line Report Harness
+- `t261211-1913-72ee` (utkarsh-pc/codex-terra): ML-Python: Build 40-vs-25 Vocab Advisor, OOV Calibrator & Learning Curve Analyzer
+- `t261211-1913-8bc7` (vivek-pc/codex-luna): Core-LM: Implement & Verify `IcuNgramLm` Trigram Predictor + Undo (`:core-lm`)
+- `t261211-1914-e752` (vivek-pc/codex-terra): Implement Streaming Recorded-Clip Enroller & Vocab Filter (`:app`)
