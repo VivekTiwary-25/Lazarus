@@ -1,9 +1,9 @@
 {
   "boss": {
     "machine": "vivek-pc",
-    "agent": "claude",
+    "agent": "neon",
     "backup_order": [
-      "vivek-pc/claude",
+      "vivek-pc/neon",
       "utkarsh-pc/claude",
       "utkarsh-pc/codex-sol"
     ],
