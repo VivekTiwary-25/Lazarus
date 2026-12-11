@@ -105,23 +105,19 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 20
-- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 23:34:10)
-- **Reason:** manual switch via swarm boss
+- **Epoch:** 21
+- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 23:41:46)
+- **Reason:** boss PC vivek-pc down (2m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (8)
-- `t261211-2243-d685` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): 3 Self-Contained `390×844` Options in `docs/ui-mockups/` (No Kotlin!)
-- `t261211-2249-d2f9` (utkarsh-pc/codex-luna): Audit: Deep End-to-End Finish-Line Safety & Reliability Audit (Read-Only Code Audit -> Report Doc)
-- `t261211-2253-9f79` (utkarsh-pc/codex-luna): ML-Python: Align `vocab_and_oov_advisor.py` `PRIORITY_25` With Canonical `CORE_25_WORD_IDS` (`sleep`/`head`)
-- `t261211-2256-65c1` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): Gaze Calibration & OOV "Not Sure" States Preview (`docs/ui-mockups/states_preview.html`, No Kotlin!)
-- `t261211-2318-0229` (utkarsh-pc/claude): Deep Audit: Kotlin vs Python VSR & LM Mathematical Parity Audit (`docs/VSR_PARITY_AUDIT.md`)
-- `t261211-2318-8244` (utkarsh-pc/utkarsh-neon): Pitch Deck Visuals (Nano Banana — Docs Only, No Kotlin!): System Architecture & Centre Re-Arm Diagrams
-- `t261211-2318-930d` (utkarsh-pc/codex-sol): App Tests: `LaunchOptions` Intent Parsing & Hero Widget Helper Edge-Case Tests (JVM)
-- `t261211-2323-7977` (utkarsh-pc/codex-terra): Pitch Prep: Fact-Checked Judge Q&A Rebuttal Guide (docs/JUDGE_QA_BRIEF.md)
+### Waiting for Review (2)
+- `t261211-2335-2fd6` (utkarsh-pc/claude): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
+- `t261211-2335-3b58` (utkarsh-pc/codex-luna): Preflight Hardening: Pitch Hygiene, Offline HTML Mockups, & Audio/Airplane Checks in demo_preflight.py
 
-### Queued / Running (4)
+### Queued / Running (6)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
-- `t261211-2256-b374` (utkarsh-pc/codex-luna): App Tests: `CalibrationProfileStore` Recovery & `GazeTelemetryLogger` Contract Parity Tests (JVM)
 - `t261211-2323-abba` (vivek-pc/codex-sol): Core-Vision: Harden GazeRawExtractor/OneEuroFilter/LoadGovernor Against NaN & Degenerate Frames + JVM Edge Tests
+- `t261211-2335-0b85` (utkarsh-pc/codex-luna): Pitch Deck Visuals Part 2 (Nano Banana, No Kotlin!): Learning Curve & Elderly ICU Ergonomics Slides
+- `t261211-2335-373f` (utkarsh-pc/codex-sol): Core-VSR Parity P2 Fix: Half-Up Frame Index Rounding in OnnxVisualPreprocessor + Golden Tests
+- `t261211-2341-df6a` (utkarsh-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
