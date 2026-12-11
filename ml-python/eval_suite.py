@@ -9,6 +9,10 @@ import numpy as np
 
 DEFAULT_VOCAB = Path(__file__).resolve().parent.parent / "docs/engineering/scripts/icu_vocab_v1.json"
 SPLITS = ("train", "test", "oov")
+PHOTOMETRIC_MODES = ("clip_meanshift", "fixed_0421")
+# Shipped PersonalClassifier fusion: 0.80 * z(A) + 0.20 * z(B) for ranking, and
+# 0.80 * A + 0.20 * B on raw similarities for OOV rejection.
+HYBRID_WEIGHTS = (0.80, 0.20)
 
 
 def load_clips(root, user):
@@ -41,11 +45,26 @@ def normalize(x, axis=-1):
     return np.divide(x, norm, out=np.zeros_like(x), where=norm > 0)
 
 
-def preprocess_a(crops):
+def preprocess_a(crops, photometric_mode="clip_meanshift"):
+    """Mirror OnnxVisualPreprocessor.packTensor.
+
+    clip_meanshift (shipped): subtract the per-clip mean of the 29 sampled 88x88
+    crops (float64 accumulation, rounded to float32 like Kotlin), divide by 0.165.
+    fixed_0421: legacy fixed-mean baseline, kept only to reproduce older results.
+    """
+    if photometric_mode not in PHOTOMETRIC_MODES:
+        raise ValueError(f"photometric_mode must be one of {PHOTOMETRIC_MODES}")
     # Android's roundToInt rounds nonnegative half-integers toward +infinity.
-    indices = np.floor(np.arange(29) * (len(crops) - 1) / 28.0 + 0.5).astype(int)
-    data = crops[indices, 4:92, 4:92].astype(np.float32)
-    return ((data / np.float32(255) - np.float32(0.421)) / np.float32(0.165))[None, None]
+    if len(crops) == 1:
+        indices = np.zeros(29, dtype=int)
+    else:
+        indices = np.floor(np.arange(29) * (len(crops) - 1) / 28.0 + 0.5).astype(int)
+    cropped = crops[indices, 4:92, 4:92].astype(np.float32)
+    if photometric_mode == "fixed_0421":
+        mean = np.float32(0.421)
+    else:
+        mean = np.float32(cropped.astype(np.float64).sum() / (29.0 * 88.0 * 88.0 * 255.0))
+    return ((cropped / np.float32(255.0) - mean) / np.float32(0.165))[None, None]
 
 
 def resample_b(art):
@@ -94,9 +113,16 @@ def calibrate(test_scores, oov_scores):
             "note": "Only tau_sim is calibrated; no margin or duration threshold was measured."}
 
 
-def evaluate(recordings, vocab, subset_size=25, onnx=None):
+def hybrid_fuse(a_scores, b_scores):
+    """Ranking fusion used by PersonalClassifier: 0.80 * z(A) + 0.20 * z(B)."""
+    return HYBRID_WEIGHTS[0] * zscore(a_scores) + HYBRID_WEIGHTS[1] * zscore(b_scores)
+
+
+def evaluate(recordings, vocab, subset_size=25, onnx=None, photometric_mode="clip_meanshift"):
     if subset_size < 1:
         raise ValueError("subset-size must be positive")
+    if photometric_mode not in PHOTOMETRIC_MODES:
+        raise ValueError(f"photometric_mode must be one of {PHOTOMETRIC_MODES}")
     train = recordings["train"]
     if not train:
         raise ValueError("No train clips found; enrollment is required.")
@@ -110,7 +136,7 @@ def evaluate(recordings, vocab, subset_size=25, onnx=None):
         session = ort.InferenceSession(str(onnx), providers=["CPUExecutionProvider"])
 
     def embedding(clip):
-        value = np.asarray(session.run(["embedding"], {"video": preprocess_a(clip["crops"])})[0], dtype=np.float32)
+        value = np.asarray(session.run(["embedding"], {"video": preprocess_a(clip["crops"], photometric_mode)})[0], dtype=np.float32)
         if value.shape != (1, 768) or not np.isfinite(value).all():
             raise ValueError("ONNX embedding must be finite with shape (1, 768)")
         return normalize(value)[0]
@@ -139,7 +165,8 @@ def evaluate(recordings, vocab, subset_size=25, onnx=None):
                 a_scores = np.array([0.6 * float(prototypes[w] @ a) + 0.4 * float(np.max(exemplars[w] @ a)) for w in words])
                 a_ms = (perf_counter() - start) * 1000
                 start = perf_counter()
-                fused = 0.65 * zscore(a_scores) + 0.35 * zscore(b_scores)
+                fused = hybrid_fuse(a_scores, b_scores)
+                raw_hybrid = HYBRID_WEIGHTS[0] * a_scores + HYBRID_WEIGHTS[1] * b_scores
                 fusion_ms = (perf_counter() - start) * 1000
                 scores_by_name = {"engine_a": (a_scores, a_ms), "engine_b": (b_scores, b_ms),
                                   "hybrid": (fused, a_ms + b_ms + fusion_ms)}
@@ -149,15 +176,21 @@ def evaluate(recordings, vocab, subset_size=25, onnx=None):
                 row = {"word": clip["meta"]["word_id"], "scores": scores, "latency_ms": latency}
                 if name == "hybrid":
                     row["components"] = (a_scores, b_scores)
+                    row["raw_similarity"] = raw_hybrid
                 rows[name][split].append(row)
     pairs = {frozenset(pair) for pair in vocab.get("viseme_collision_pairs_core_40", [])}
     results = {}
     for name in names:
         test = rows[name]["test"]
         oov = rows[name]["oov"]
-        calibration = calibrate([float(np.max(r["scores"])) for r in test],
-                                [float(np.max(r["scores"])) for r in oov])
-        calibration["score_scale"] = "per-clip fused z-score" if name == "hybrid" else "similarity"
+        # Kotlin rejects on the max raw visual similarity; for the hybrid that is
+        # 0.80 * A + 0.20 * B, not the per-clip fused z-score used for ranking.
+        key = "raw_similarity" if name == "hybrid" else "scores"
+        calibration = calibrate([float(np.max(r[key])) for r in test],
+                                [float(np.max(r[key])) for r in oov])
+        calibration["score_scale"] = "similarity"
+        if name == "hybrid":
+            calibration["hybrid_weights"] = list(HYBRID_WEIGHTS)
         if not test:
             results[name] = {"status": "untested", "reason": "No fresh test clips.", "oov_calibration": calibration}
             continue
@@ -182,7 +215,7 @@ def evaluate(recordings, vocab, subset_size=25, onnx=None):
         for row in subset_rows:
             if name == "hybrid":
                 a_subset, b_subset = (component[selected_indices] for component in row["components"])
-                subset_scores = 0.65 * zscore(a_subset) + 0.35 * zscore(b_subset)
+                subset_scores = hybrid_fuse(a_subset, b_subset)
             else:
                 subset_scores = row["scores"][selected_indices]
             order = sorted(range(len(selected)), key=lambda i: (-subset_scores[i], selected[i]))
@@ -203,6 +236,7 @@ def evaluate(recordings, vocab, subset_size=25, onnx=None):
                        "note": "Selected and evaluated on the same test clips; optimistic exploratory estimate, not independent validation."},
             "oov_calibration": calibration}
     return {"user": train[0]["meta"]["user_id"], "enrolled_words": words,
+            "photometric_mode": photometric_mode, "hybrid_weights": list(HYBRID_WEIGHTS),
             "split_counts": {s: len(recordings[s]) for s in SPLITS}, "engines": results}
 
 
@@ -232,10 +266,12 @@ def main(argv=None):
     parser.add_argument("--vocab", type=Path, default=DEFAULT_VOCAB)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--subset-size", type=int, default=25)
+    parser.add_argument("--photometric-mode", choices=PHOTOMETRIC_MODES, default="clip_meanshift",
+                        help="clip_meanshift matches shipped Android; fixed_0421 reproduces the old baseline")
     args = parser.parse_args(argv)
     with args.vocab.open(encoding="utf-8") as f:
         vocab = json.load(f)
-    report = evaluate(load_clips(args.recordings, args.user), vocab, args.subset_size, args.onnx)
+    report = evaluate(load_clips(args.recordings, args.user), vocab, args.subset_size, args.onnx, args.photometric_mode)
     print(markdown(report))
     if args.out:
         args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")

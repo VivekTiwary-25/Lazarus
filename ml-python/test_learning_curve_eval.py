@@ -14,12 +14,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import learning_curve_eval as curve
 
 
+def synthetic_crops(feature):
+    """Flat 100-level crops with one marker pixel (inside the 88x88 centre crop)
+    whose offset encodes `feature`. Preprocessing subtracts the per-clip mean, so
+    the feature must live in the spatial contrast, not in the absolute brightness."""
+    crops = np.full((1, 96, 96), 100, dtype=np.uint8)
+    crops[0, 4, 4] = 100 + 10 * feature
+    return crops
+
+
 def clip(split, word, rep, feature):
     art = np.zeros((1, 128), dtype=np.float32)
     art[0, feature] = 1
     return {"meta": {"user_id": "vivek", "split": split, "word_id": word, "rep": rep,
                      "clip_id": f"{word}_rep{rep:02d}"},
-            "art": art, "crops": np.full((1, 96, 96), feature, dtype=np.uint8)}
+            "art": art, "crops": synthetic_crops(feature)}
 
 
 def dataset():
@@ -35,9 +44,10 @@ class FakeSession:
         pass
 
     def run(self, outputs, inputs):
-        pixel = (float(inputs["video"].flat[0]) * 0.165 + 0.421) * 255
+        # flat[0] is the marker pixel: (offset / 255) / 0.165 after per-clip mean subtraction.
+        offset = float(inputs["video"].flat[0]) * 0.165 * 255
         value = np.zeros((1, 768), dtype=np.float32)
-        value[0, round(pixel)] = 1
+        value[0, round(offset / 10)] = 1
         return [value]
 
 
@@ -106,7 +116,7 @@ class LearningCurveTest(unittest.TestCase):
                 pass
 
             def run(self, outputs, inputs):
-                feature = int(inputs["video"][0, 0, 0, 0, 0] > -2.54)
+                feature = int(inputs["video"][0, 0, 0, 0, 0] > 0.1)
                 value = np.zeros((1, 768), dtype=np.float32)
                 value[0, feature] = 1
                 return [value]

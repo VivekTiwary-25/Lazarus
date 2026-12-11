@@ -12,6 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_android_parity as parity
+from eval_suite import preprocess_a as real_preprocess_a
 
 
 class ClipParityTest(unittest.TestCase):
@@ -128,6 +129,62 @@ class ClipParityTest(unittest.TestCase):
                 code, text = self.run_check()
                 self.assertEqual(code, 1, text)
                 self.assertIn('parity thresholds', text)
+
+    def write_low_crops(self, high=200):
+        crops = np.random.default_rng(9).integers(0, high, size=(3, 96, 96), dtype=np.uint8)
+        crops.tofile(self.clip / 'crops96.bin')
+        return crops
+
+    def test_reference_matches_eval_suite_bit_for_bit(self):
+        rng = np.random.default_rng(4)
+        for frames in (1, 2, 15, 29, 57):
+            with self.subTest(frames=frames):
+                crops = rng.integers(0, 256, size=(frames, 96, 96), dtype=np.uint8)
+                reference = parity.reference_pack_tensor(crops)
+                self.assertEqual(reference.shape, (1, 1, 29, 88, 88))
+                self.assertEqual(reference.dtype, np.float32)
+                np.testing.assert_array_equal(reference, parity.preprocess_a(crops))
+
+    def test_reference_is_per_clip_mean_shifted_and_ignores_border(self):
+        crops = np.random.default_rng(6).integers(0, 256, size=(10, 96, 96), dtype=np.uint8)
+        reference = parity.reference_pack_tensor(crops)
+        self.assertLess(abs(float(reference.astype(np.float64).mean())), 1e-5)
+        altered = crops.copy()
+        altered[:, :4, :] = 0
+        altered[:, 92:, :] = 255
+        altered[:, :, :4] = 0
+        altered[:, :, 92:] = 255
+        np.testing.assert_array_equal(parity.reference_pack_tensor(altered), reference)
+        np.testing.assert_allclose(parity.reference_pack_tensor(np.full((4, 96, 96), 77, dtype=np.uint8)), 0, atol=1e-6)
+
+    def test_brightness_shift_invariance_in_clip_check(self):
+        crops = self.write_low_crops()
+        self.assertEqual(parity.check_brightness_invariance(crops), 20)
+        np.testing.assert_allclose(parity.preprocess_a(crops + np.uint8(20)), parity.preprocess_a(crops), atol=1e-5, rtol=0)
+        code, text = self.run_check()
+        self.assertEqual(code, 0, text)
+        self.assertIn('Brightness shift invariance: shift +20 ok', text)
+
+    def test_brightness_check_handles_saturated_clips(self):
+        crops = np.random.default_rng(8).integers(5, 255, size=(3, 96, 96), dtype=np.uint8)
+        crops[0, 0, 0] = 255
+        crops[0, 0, 1] = 5
+        self.assertEqual(parity.check_brightness_invariance(crops), -5)  # limited by darkest pixel
+        crops[0, 0, 1] = 0
+        crops.tofile(self.clip / 'crops96.bin')
+        self.assertEqual(parity.check_brightness_invariance(crops), 0)  # nowhere to shift
+        self.assertIn('skipped', self.run_check()[1])
+
+    def test_fixed_mean_preprocessing_is_rejected(self):
+        crops = self.write_low_crops()
+        legacy = lambda value: real_preprocess_a(value, 'fixed_0421')
+        with self.assertRaisesRegex(ValueError, 'brightness shift'):
+            with mock.patch.object(parity, 'preprocess_a', side_effect=legacy):
+                parity.check_brightness_invariance(crops)
+        with mock.patch.object(parity, 'preprocess_a', side_effect=legacy):
+            code, text = self.run_check()
+        self.assertEqual(code, 1)
+        self.assertIn('preprocessing mismatch', text)
 
     def test_preprocessing_mismatch(self):
         with mock.patch.object(parity, 'preprocess_a', return_value=np.zeros((1, 1, 29, 88, 88), dtype=np.float32)):
