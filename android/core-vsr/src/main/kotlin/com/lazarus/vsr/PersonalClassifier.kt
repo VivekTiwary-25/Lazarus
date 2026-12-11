@@ -110,6 +110,7 @@ class PersonalClassifier(
         val scoresB = if (needsB) dtwMatcher.scoreWords(
             queryArticulatory30x128,
             active.associateWith { word -> words.getValue(word).map { it.articulatory30x128 } },
+            shortlistK = active.size,
         ) else emptyMap()
         val rawVisual = LinkedHashMap<String, Float>()
         for (word in active) {

@@ -6,12 +6,14 @@ import kotlin.math.exp
 data class OovThresholds(
     val minFrames: Int = 8,
     val minMotionEnergy: Float = 0.04f,
-    val tauSimEngineB: Float = 0.990f,
-    val tauSimEngineA: Float = 0.840f,
-    val tauSimHybrid: Float = 0.868f,
+    val tauSimEngineB: Float = 0.993f,
+    val tauSimEngineA: Float = 0.849f,
+    val tauSimHybrid: Float = 0.877f,
     val tauMinMargin: Float = 0.002f,
     val tauTop3SoftmaxMass: Float = 0.08f,
     val softmaxTemperature: Float = 0.12f,
+    val tauMinMarginEngineB: Float = 0.0002f,
+    val tauTop3SoftmaxMassEngineB: Float = 0.075f,
 ) {
     init {
         require(minFrames >= 0)
@@ -19,6 +21,8 @@ data class OovThresholds(
         require(listOf(tauSimEngineB, tauSimEngineA, tauSimHybrid).all { it.isFinite() && it in -1f..1f })
         require(tauMinMargin.isFinite() && tauMinMargin >= 0f)
         require(tauTop3SoftmaxMass.isFinite() && tauTop3SoftmaxMass in 0f..1f)
+        require(tauMinMarginEngineB.isFinite() && tauMinMarginEngineB >= 0f)
+        require(tauTop3SoftmaxMassEngineB.isFinite() && tauTop3SoftmaxMassEngineB in 0f..1f)
         require(softmaxTemperature.isFinite() && softmaxTemperature > 0f)
     }
 }
@@ -44,7 +48,9 @@ class OovRejectionGate(@Volatile var thresholds: OovThresholds = OovThresholds()
         }
         if (sortedVisualSims.size < 3) return null
         val top = sortedVisualSims[0]
-        if (top - sortedVisualSims[1] < config.tauMinMargin) return "FLAT_MARGIN"
+        val engineBOnly = mode == VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY
+        val minMargin = if (engineBOnly) config.tauMinMarginEngineB else config.tauMinMargin
+        if (top - sortedVisualSims[1] < minMargin) return "FLAT_MARGIN"
         var totalMass = 0.0
         var top3Mass = 0.0
         for (i in sortedVisualSims.indices) {
@@ -52,6 +58,7 @@ class OovRejectionGate(@Volatile var thresholds: OovThresholds = OovThresholds()
             totalMass += mass
             if (i < 3) top3Mass += mass
         }
-        return if (top3Mass / totalMass < config.tauTop3SoftmaxMass) "FLAT_MARGIN" else null
+        val minMass = if (engineBOnly) config.tauTop3SoftmaxMassEngineB else config.tauTop3SoftmaxMass
+        return if (top3Mass / totalMass < minMass) "FLAT_MARGIN" else null
     }
 }
