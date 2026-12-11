@@ -177,6 +177,39 @@ class EngineBClassifierTest {
     }
 
     @Test
+    fun fortyWordClassifierUsesFullDtwWithoutShortlistCliff() {
+        val query = art(0)
+        val templates = (0 until 40).associate { i ->
+            val x = 1f - i * 0.01f
+            val y = sqrt(1f - x * x)
+            val sequence = FloatArray(3840) { index ->
+                when (index % 128) { 0 -> x; 1 -> y; else -> 0f }
+            }
+            "word%02d".format(i) to listOf(sequence)
+        }
+        val classifier = PersonalClassifier(lmAlpha = 0f)
+        classifier.loadAll(templates.entries.mapIndexed { i, (word, sequences) ->
+            exemplar(i.toLong(), word, embedding(1f, 0f), sequences.single())
+        })
+        val coarse = matcher.scoreWords(query, templates)
+        assertTrue(coarse.getValue("word25") < 0f)
+        val full = matcher.scoreWords(query, templates, shortlistK = 40)
+        val mean = full.values.average().toFloat()
+        val deviation = sqrt(full.values.map { (it - mean) * (it - mean) }.average()).toFloat()
+        for (mode in listOf(rules, hybrid)) {
+            val result = classifier.score(mode, templates.keys.toList(), embedding(1f, 0f), query, emptyMap())
+            for ((word, similarity) in full) {
+                val scored = candidate(result, word)
+                val expectedVisual = if (mode == rules) similarity else 0.8f + 0.2f * similarity
+                val expectedRank = (similarity - mean) / deviation * if (mode == rules) 1f else 0.2f
+                assertTrue(similarity >= 0f)
+                assertEquals(expectedVisual, scored.visualSimilarity, 1e-6f)
+                assertEquals(expectedRank, scored.score, 1e-4f)
+            }
+        }
+    }
+
+    @Test
     fun lmBreaksVisualTiesIsCappedAndCannotChangeRawOovScores() {
         val samples = listOf(exemplar(1, "a", embedding(1f, 0f)), exemplar(2, "b", embedding(1f, 0f)), exemplar(3, "c", embedding(-1f, 0f)))
         val classifier = PersonalClassifier(lmAlpha = 100f).also { it.loadAll(samples) }
@@ -296,14 +329,14 @@ class EngineBClassifierTest {
         val t = OovThresholds()
         assertEquals(8, t.minFrames)
         assertEquals(0.04f, t.minMotionEnergy, 0f)
-        assertEquals(0.990f, t.tauSimEngineB, 0f)
-        assertEquals(0.840f, t.tauSimEngineA, 0f)
-        assertEquals(0.868f, t.tauSimHybrid, 0f)
+        assertEquals(0.993f, t.tauSimEngineB, 0f)
+        assertEquals(0.849f, t.tauSimEngineA, 0f)
+        assertEquals(0.877f, t.tauSimHybrid, 0f)
         assertEquals(0.002f, t.tauMinMargin, 0f)
         assertEquals(0.08f, t.tauTop3SoftmaxMass, 0f)
+        assertEquals(0.0002f, t.tauMinMarginEngineB, 0f)
+        assertEquals(0.075f, t.tauTop3SoftmaxMassEngineB, 0f)
         assertEquals(0.12f, t.softmaxTemperature, 0f)
-        // Real in-vocab minimum top-3 mass (0.097 for 40 words) must not be rejected by the default gate.
-        assertTrue(t.tauTop3SoftmaxMass < 0.097f)
     }
 
     @Test
@@ -312,9 +345,24 @@ class EngineBClassifierTest {
         assertEquals("TOO_SHORT", gate.evaluate(7, 1f, rules, listOf(1f, 0.4f, 0.1f)))
         assertEquals("LOW_MOTION", gate.evaluate(8, 0.039f, rules, listOf(1f, 0.4f, 0.1f)))
         assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.98f, 0.3f, 0.1f)))
-        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.994f, 0.1f)))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.9949f, 0.1f)))
         assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f) + List(99) { 0.99f }))
         assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.995f, 0.5f, 0.1f) + List(97) { -0.5f }))
+    }
+
+    @Test
+    fun engineBRelativeGatesAreCalibratedSeparatelyFromHybrid() {
+        val gate = OovRejectionGate()
+        val realistic = listOf(0.9960f, 0.9955f, 0.9950f) + List(37) { 0.994f }
+        assertNull(gate.evaluate(8, 1f, rules, realistic))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.9960f, 0.9959f, 0.9950f)))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, hybrid, realistic))
+        val diffuse = listOf(0.996f, 0.993f, 0.992f) + List(37) { 0.991f }
+        assertNull(gate.evaluate(8, 1f, rules, diffuse))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, hybrid, diffuse))
+        val custom = OovRejectionGate(OovThresholds(tauMinMarginEngineB = 0.001f, tauTop3SoftmaxMassEngineB = 0.1f))
+        assertEquals("FLAT_MARGIN", custom.evaluate(8, 1f, rules, realistic))
+        assertEquals("FLAT_MARGIN", custom.evaluate(8, 1f, rules, diffuse))
     }
 
     @Test
@@ -328,10 +376,10 @@ class EngineBClassifierTest {
             assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, sims.map { 0.4f }))
         }
         assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.995f, 0.995f)))
-        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.990f)))
+        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.993f)))
         assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.98f)))
-        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.840f)))
-        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.868f)))
+        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.849f)))
+        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.877f)))
         assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, pretrained, listOf(0.83f)))
         assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, hybrid, listOf(0.86f)))
     }
@@ -359,6 +407,10 @@ class EngineBClassifierTest {
         invalid { matcher.scoreWords(art(0), emptyMap(), 0) }
         invalid { OovThresholds(softmaxTemperature = 0f) }
         invalid { OovThresholds(tauTop3SoftmaxMass = 1.1f) }
+        invalid { OovThresholds(tauMinMarginEngineB = Float.NaN) }
+        invalid { OovThresholds(tauMinMarginEngineB = -0.001f) }
+        invalid { OovThresholds(tauTop3SoftmaxMassEngineB = 1.1f) }
+        invalid { OovThresholds(tauTop3SoftmaxMassEngineB = Float.NaN) }
         invalid { PersonalClassifier(lmAlpha = Float.NaN) }
         val classifier = PersonalClassifier().also { it.addExemplar(exemplar(1, "a", null)) }
         invalid { classifier.addExemplar(exemplar(2, "a", FloatArray(512))) }
