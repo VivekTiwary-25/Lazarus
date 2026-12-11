@@ -118,7 +118,7 @@ class PersonalClassifier(
             rawVisual[word] = when {
                 mode == VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY -> b!!
                 mode == VsrEngineMode.PRETRAINED_ONLY -> a ?: b!!
-                a != null -> 0.65f * a + 0.35f * b!!
+                a != null -> 0.80f * a + 0.20f * b!!
                 else -> b!!
             }
         }
@@ -126,7 +126,7 @@ class PersonalClassifier(
             val zA = zScores(scoresA)
             val zB = zScores(scoresB)
             active.associateWith { word ->
-                zA[word]?.let { 0.65f * it + 0.35f * zB.getValue(word) } ?: zB.getValue(word)
+                zA[word]?.let { 0.80f * it + 0.20f * zB.getValue(word) } ?: zB.getValue(word)
             }
         } else zScores(rawVisual)
         // Missing LM entries are no more probable than the least probable active entry.

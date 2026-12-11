@@ -72,13 +72,17 @@ class RecordedClipEnrollerTest {
         val root = temp.newFolder()
         val store = ClipRecordingStore(root)
         val dirs = (1..8).map { store.saveClip("u", RecordingSplit.TRAIN, "help", it, clip(it.toLong()), false).dir }
-        fun replaceMeta(index: Int, from: String, to: String) {
+        // ClipRecordingStore writes explicit defaults, so overwrite the existing numeric value (no duplicate keys).
+        fun replaceMeta(index: Int, key: String, value: Int) {
             val file = File(dirs[index], "meta.json")
-            file.writeText(file.readText().replace(from, to))
+            val text = file.readText()
+            val updated = text.replace(Regex("\"$key\"\\s*:\\s*-?\\d+"), "\"$key\": $value")
+            assertNotEquals(text, updated)
+            file.writeText(updated)
         }
-        replaceMeta(0, "\"frame_count\": 3", "\"frame_count\": 0")
-        replaceMeta(1, "\"frame_count\": 3", "\"frame_count\": 3, \"roi_size\": 95")
-        replaceMeta(2, "\"frame_count\": 3", "\"frame_count\": 3, \"articulatory_dim\": 127")
+        replaceMeta(0, "frame_count", 0)
+        replaceMeta(1, "roi_size", 95)
+        replaceMeta(2, "articulatory_dim", 127)
         File(dirs[3], "art128.bin").writeBytes(byteArrayOf(0))
         File(dirs[4], "meta.json").writeText("{")
         val art = File(dirs[5], "art128.bin")
@@ -102,8 +106,7 @@ class RecordedClipEnrollerTest {
         assertTrue(ids.all { it.matches(Regex("[a-z]+")) })
         val file = File("src/main/assets/icu_vocab_v1.json")
         val vocab = Json.parseToJsonElement(file.readText()).jsonObject
-        val words = (vocab.getValue("core_40_words").jsonArray + vocab.getValue("extended_60_words").jsonArray)
-            .map { it.jsonPrimitive.content }.toSet()
-        assertTrue(ids.all { it in words })
+        val coreWords = vocab.getValue("core_40_words").jsonArray.map { it.jsonPrimitive.content }.toSet()
+        assertTrue(ids.filterNot { it in coreWords }.toString(), ids.all { it in coreWords })
     }
 }
