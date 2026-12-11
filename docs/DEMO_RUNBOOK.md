@@ -37,16 +37,16 @@ Top-3 rises from `43.2%` to `69.1%` as enrolled takes per word go from 1 to 5.
 | Metric | Measured value | Condition |
 |---|---|---|
 | MediaPipe FaceLandmarker GPU live throughput | 24.9–27 fps (22–27 ms median) | Live front camera, `480×640` upright |
-| ONNX INT8 encoder (`vsr_encoder_int8.onnx`) | 317.3 ms median, 321.5 ms mean, 394.6 ms p90 (`dim=768`, `norm=1.000000`) | CPU EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs |
+| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), CPU EP (default) | 317.3 ms median, 321.5 ms mean, 394.6 ms p90 (`dim=768`, `norm=1.000000`) | CPU EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs |
+| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), XNNPACK EP (tested and rejected) | 413.2 ms median, 426.6 ms mean, 513.0 ms p90 (+95.9 ms slower median than CPU EP on QLinear/ConvInteger INT8 ops) | XNNPACK EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs; default reverted to CPU EP (`useXnnpack=false`) |
 | Offline Android TTS (`"I need water"`) | 145 ms to `onStart`, 0 errors | `en-IN`, offline |
 | Bundled EN/HI/KN offline Emergency WAVs | 0 errors | 24 bundled WAVs via `AudioTrack`; `BUILD_LOG.md` records playback across EN/HI/KN `P02` |
 
-The ONNX CPU median of 317.3 ms is above the `<250 ms` target. Say so if asked.
+The ONNX CPU median of 317.3 ms is above the `<250 ms` target. Say so if asked. XNNPACK was measured on RMX3392 and was slower (413.2 ms median), so the demo build uses the CPU EP.
 
 ### PENDING: not yet phone-verified
 
 - **Live Gaze 30-pick accuracy and 2-minute 0-false-positive Midas check on RMX3392:** PENDING. Gaze selector results so far are JVM unit tests only (`:core-gaze:test`), not a phone measurement.
-- **ONNX INT8 XNNPACK EP re-benchmark on RMX3392:** PENDING. The 317.3 ms figure above is the CPU EP; the XNNPACK-enabled, calibrated build has not been re-benchmarked on the phone.
 - **Finish Line 3× consecutive Airplane Mode run (Gates 1–8) on RMX3392:** PENDING. Do not claim finish-line completion or the `v1.0-core-demo` tag until `BUILD_LOG.md` records it.
 - **Live (audience-facing) VSR accuracy:** PENDING. The numbers above are from recorded clips. Do not quote them as results of the live demo.
 
@@ -116,7 +116,7 @@ Three layers. The Centre Re-Arm Rule (`900 ms` settle grace / glance-away arming
 The user enrolls with 5 takes per word (a recorded 5-shot enrollment), and confirmed words are added as online exemplars. The measured effect on held-out clips is Top-3 `43.2%` with 1 take rising to `69.1%` with 5. Undo is atomic: it removes the last confirmed word from the sentence and reverses its online exemplar and LM count together.
 
 **4. Are the accuracy numbers honest? Top-1 looks low.**
-Yes, Top-1 is modest and we say so: 39.5% on 81 held-out Test clips (40 words), 54.0% on 50 clips for the 25-word `Core-25` set. These are Vivek's clips only, from one healthy volunteer on RMX3392, evaluated offline on held-out takes, not a population result. We design around that: the user sees Top-3 (74.1% on 40 words, 80.0% on `Core-25`) and confirms by gaze; the ICU N-gram LM raises word Top-3 to 87.2% and full-sentence Top-3 from 17.4% to 65.2% on canonical ICU seed sentences. The LM figure applies to those seed sentences, not free speech. Live gaze accuracy, the XNNPACK re-benchmark and the 3× Airplane Mode run are PENDING.
+Yes, Top-1 is modest and we say so: 39.5% on 81 held-out Test clips (40 words), 54.0% on 50 clips for the 25-word `Core-25` set. These are Vivek's clips only, from one healthy volunteer on RMX3392, evaluated offline on held-out takes, not a population result. We design around that: the user sees Top-3 (74.1% on 40 words, 80.0% on `Core-25`) and confirms by gaze; the ICU N-gram LM raises word Top-3 to 87.2% and full-sentence Top-3 from 17.4% to 65.2% on canonical ICU seed sentences. The LM figure applies to those seed sentences, not free speech. Live gaze accuracy and the 3× Airplane Mode run are PENDING. If asked about XNNPACK: we measured it on RMX3392 (413.2 ms median vs 317.3 ms for the CPU EP) and kept the CPU EP.
 
 **5. Is this a medical device?**
 No. It is a prototype tested on healthy volunteers. It is not a cleared medical device, has not been validated with patients, and must not be relied on for clinical communication or emergencies. The bundled Emergency phrases are a demonstration of offline fallback, not a safety guarantee.
