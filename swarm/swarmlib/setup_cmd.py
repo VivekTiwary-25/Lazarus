@@ -131,15 +131,19 @@ def _load_presets():
 
 
 def _seen_providers():
+    seen = set()
+    agy = util.which("agy")
+    if agy and util.run([agy, "login", "--status"], timeout=60).code == 0:
+        seen.add("agy")
     omp = util.which("omp")
     if not omp:
-        return set()
+        return seen
     res = util.run([omp, "usage", "--json"], timeout=30)
     try:
         data = json.loads(res.out)
     except ValueError:
-        return set()
-    return {r.get("provider") for r in data.get("reports", [])}
+        return seen
+    return seen | {r.get("provider") for r in data.get("reports", [])}
 
 
 def _choose_workers(args, presets):
@@ -153,9 +157,13 @@ def _choose_workers(args, presets):
             if config.is_never_model(presets[n].get("model") or ""):
                 print("Refusing %s: Astra models are never allowed (Rule 3)." % n)
                 return None
+            why = config.harness_problem(presets[n].get("model"), presets[n].get("harness"))
+            if why:
+                print("Refusing %s: %s" % (n, why))
+                return None
         return names
     seen = _seen_providers()
-    names = [n for n in presets if not config.is_never_model(presets[n].get("model") or "")]
+    names = [n for n in presets if not config.is_blocked(presets[n].get("model") or "", presets[n].get("harness"))]
     ticked = [n for n in names if presets[n].get("harness") != "fake"
               and presets[n].get("usage_provider") in seen]
     if getattr(args, "yes", False) or not _tty():

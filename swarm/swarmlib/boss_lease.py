@@ -111,7 +111,7 @@ def is_candidate_healthy(spec, heartbeats, now=None):
         if w.get("name") == a:
             if not w.get("enabled", True) or w.get("state") in ("blocked", "disabled"):
                 return False
-            if config.is_never_model(w.get("model") or ""):
+            if config.is_blocked(w.get("model") or "", w.get("harness")):
                 return False
             pct = w.get("remaining_pct")
             if pct is not None and pct <= low:
@@ -190,6 +190,9 @@ def switch_boss(target, reason="manual switch", switched_by=None, expected_epoch
     w = _worker_for(m, a)
     if config.is_never_model(w.get("model") or a):
         return False, "Refusing %s: Astra models are never allowed (Rule 3)." % target, None
+    why = config.harness_problem(w.get("model") or a, w.get("harness"))
+    if why:
+        return False, "Refusing %s: %s Register it first: swarm add agy --name <person>" % (target, why), None
     holder = {"lease": None, "old": None, "conflict": False}
 
     def apply_fn(repo):
@@ -236,8 +239,12 @@ def set_backup_order(order_list):
         return False, "Provide at least one <machine>/<agent> entry."
     for spec in clean:
         m, a = split_boss(spec)
-        if config.is_never_model(_worker_for(m, a).get("model") or a):
+        w = _worker_for(m, a)
+        if config.is_never_model(w.get("model") or a):
             return False, "Refusing %s: Astra models are never allowed." % spec
+        why = config.harness_problem(w.get("model") or a, w.get("harness"))
+        if why:
+            return False, "Refusing %s: %s" % (spec, why)
 
     def apply_fn(repo):
         cur = read_lease(repo)
@@ -317,6 +324,9 @@ def launch_boss_session(agent_name, epoch, reason="failover"):
     me = config.machine()
     w = _worker_for(me, agent_name)
     hkind = w.get("harness") or "claude"
+    why = config.harness_problem(w.get("model") or agent_name, hkind)
+    if why:
+        return False, why
     cwd = config.repo_dir()
     prompt = (
         "You are now the swarm boss (epoch %s, reason: %s). "

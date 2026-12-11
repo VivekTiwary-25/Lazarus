@@ -9,8 +9,9 @@ import re
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 
-from . import heal, util
+from . import config, heal, util
 
 FAKE_SCRIPT = (
     "import os, sys\n"
@@ -34,10 +35,25 @@ PATTERNS = [
     ("bad_model", r"Model .* not found"),
     ("logged_out", r"not logged in|no api key|no credentials|please (run )?/?login"
                    r"|authentication_error|invalid api key|\b401\b|unauthorized"
-                   r"|OAuth token (has )?expired"),
+                   r"|OAuth token (has )?expired"
+                   # agy: "Authentication required...", "not signed in; run 'agy login'"
+                   r"|authentication required|not signed in|authentication failed or timed out"),
     ("tokens", r"rate.?limit|usage limit|quota|\b429\b|too many requests"
-               r"|limit reached|out of credits|insufficient credits"),
+               r"|limit reached|out of credits|insufficient credits"
+               # agy: RESOURCE_EXHAUSTED / "AI credits balance is too low" / "prepaid balance is insufficient"
+               r"|resource.?exhausted|credits balance is too low|prepaid balance is insufficient"),
 ]
+
+# agy's model ids have no provider prefix; swarm stores them as "agy/<id>" so routes can match "agy/*".
+AGY_PREFIX = "agy/"
+# Any value makes agy keep its login in a token file under USERPROFILE instead of the
+# shared Windows keyring, so each borrowed agy account gets its own login.
+AGY_FILE_TOKENS = ("SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0")
+
+
+def agy_model(worker):
+    model = worker.get("model") or ""
+    return model[len(AGY_PREFIX):] if model.startswith(AGY_PREFIX) else model
 
 
 def provider_of(worker):
@@ -56,12 +72,20 @@ def env_for(worker):
             env["PI_CODING_AGENT_DIR"] = str(base / "omp")
         elif worker.get("harness") == "claude":
             env["CLAUDE_CONFIG_DIR"] = str(base / "claude")
+        elif worker.get("harness") == "agy":
+            # agy has no config-dir flag: it keeps everything under the user's home folder.
+            env.setdefault("GRADLE_USER_HOME", str(Path.home() / ".gradle"))
+            env["USERPROFILE"] = env["HOME"] = str(base / "agy")
+            if not any(env.get(k) for k in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")):
+                env[AGY_FILE_TOKENS[0]] = AGY_FILE_TOKENS[1]
     return env
 
 
 def login_cmd(worker):
     if worker.get("harness") == "claude":
         return [util.which("claude") or "claude", "auth", "login"]
+    if worker.get("harness") == "agy":
+        return [util.which("agy") or "agy", "login"]
     return [util.which("omp") or "omp", "login", provider_of(worker)]
 
 
@@ -70,6 +94,8 @@ def login_hint(worker):
         return "swarm login " + worker["name"]
     if worker.get("harness") == "claude":
         return "claude auth login"
+    if worker.get("harness") == "agy":
+        return "agy login"
     return "omp login " + provider_of(worker)
 
 
@@ -85,6 +111,12 @@ def agent_cmd(worker, prompt_text, cwd, timeout_s=2700):
         if worker.get("model"):
             cmd += ["--model", worker["model"]]
         return cmd + [prompt_text]
+    if kind == "agy":
+        # -p takes the prompt as its value, so it must come last.
+        cmd = [util.which("agy") or "agy", "--dangerously-skip-permissions"]
+        if worker.get("model"):
+            cmd += ["--model", agy_model(worker)]
+        return cmd + ["-p", prompt_text]
     if kind == "fake":
         return [sys.executable, "-c", FAKE_SCRIPT]
     raise ValueError("unknown harness: %s" % kind)
@@ -105,12 +137,17 @@ def interactive_boss_cmd(worker, prompt_text, cwd):
             cmd += ["--model", worker["model"]]
         cmd += [prompt_text]
         return cmd
+    if kind == "agy":
+        cmd = [util.which("agy") or "agy"]
+        if worker.get("model"):
+            cmd += ["--model", agy_model(worker)]
+        return cmd + ["-i", prompt_text]
     return [sys.executable, "-c", "print('Boss session ready: read swarm/BOSS.md and swarm/boss/STATE.md')"]
 
 
 def interactive_agent_running(harness_name):
     """Best-effort check whether a human already has an interactive session of this agent open."""
-    if harness_name not in ("claude", "omp"):
+    if harness_name not in ("claude", "omp", "agy"):
         return False
     if util.is_windows():
         r = util.run(["tasklist", "/FI", "IMAGENAME eq %s.exe" % harness_name, "/NH"], timeout=10)
@@ -120,6 +157,9 @@ def interactive_agent_running(harness_name):
 
 
 def run_agent(worker, cwd, prompt_text, timeout_s, env_extra=None, holder=None):
+    why = config.harness_problem(worker.get("model"), worker.get("harness"))
+    if why:
+        return util.Result(126, "", "refused: " + why)
     env = env_for(worker)
     env.update(env_extra or {})
     try:
@@ -157,6 +197,8 @@ def classify(result):
         return None
     if result.code == 127 and "cannot start agent" in (result.err or ""):
         return "no_agent"
+    if result.code == 126 and (result.err or "").startswith("refused: "):
+        return "wrong_harness"
     text = (result.out or "") + "\n" + (result.err or "")
     for name, pattern in PATTERNS:
         if re.search(pattern, text, re.I):

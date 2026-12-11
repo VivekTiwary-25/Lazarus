@@ -31,6 +31,8 @@ def login_command(w):
         return "swarm login %s" % w.get("name")
     if w.get("harness") == "claude":
         return "claude auth login"
+    if w.get("harness") == "agy":
+        return "agy login"
     provider = w.get("usage_provider") or (w.get("model") or "").split("/")[0]
     return "omp login %s" % provider
 
@@ -86,6 +88,14 @@ def bad_model(machine, w):
                 "%s/%s: model %s not found" % (machine, name, w.get("model")),
                 "On %s run: swarm remove %s --force  (or fix model in swarm/config/machines/%s.json)"
                 % (machine, name, machine),
+                severity="act", heal_class="a")
+
+
+def wrong_harness(machine, w):
+    name = w.get("name")
+    return make("wrong_harness", machine, name,
+                "%s/%s: %s" % (machine, name, config.harness_problem(w.get("model"), w.get("harness"))),
+                "On %s run: swarm remove %s --force, then: swarm add agy --name <person>" % (machine, name),
                 severity="act", heal_class="a")
 
 
@@ -186,6 +196,8 @@ def for_problem(problem, machine, w, resets_at=None, target=None, admin_cmd=None
         return bad_model(machine, w)
     if problem == "no_agent":
         return no_agent(machine, w, admin_cmd=admin_cmd)
+    if problem == "wrong_harness":
+        return wrong_harness(machine, w)
     return None
 
 

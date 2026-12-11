@@ -59,6 +59,7 @@ def make_bare_repo(root: Path, name="remote.git") -> Path:
     run(["git", "clone", str(bare), str(seed)])
     run(["git", "config", "user.name", "test"], cwd=seed)
     run(["git", "config", "user.email", "test@example.com"], cwd=seed)
+    run(["git", "checkout", "-q", "-B", "main"], cwd=seed)  # PCs without init.defaultBranch=main start on master
     shutil.copytree(SWARM_SRC, seed / "swarm", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for mf in (seed / "swarm" / "config" / "machines").glob("*.json"):
         mf.unlink()
@@ -92,6 +93,75 @@ def env_for(home: Path, probe_port: int, extra=None):
 def swarm_cli(home: Path, probe_port: int, *args, extra_env=None):
     return run([sys.executable, str(SWARM_SRC / "swarm.py"), *args],
                env=env_for(home, probe_port, extra_env))
+
+
+# Fake `agy` CLI. Mimics what the real agy 1.5.x does (measured on vivek-pc, 2026-12-11):
+# the login lives under USERPROFILE/.gemini when a token file is used, `login --status` exits 0/1,
+# `-p <prompt>` prints the answer, `usage --json` reports quota groups, and API failures print an
+# AGY_ERROR line on stderr and exit 3. FAKE_AGY_MODE=quota|logged_out forces a failure.
+FAKE_AGY = r'''
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+home = Path(os.environ.get("USERPROFILE") or os.environ.get("HOME") or ".")
+token = home / ".gemini" / "antigravity-cli" / "fake_token"
+log = os.environ.get("FAKE_AGY_LOG")
+if log:
+    with open(log, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"args": args, "home": str(home),
+                            "ssh": os.environ.get("SSH_CONNECTION", "")}) + "\n")
+mode = os.environ.get("FAKE_AGY_MODE", "")
+if args[:1] == ["login"]:
+    if "--status" in args:
+        if token.exists():
+            print("Signed in as fake@example.com (Google OAuth).")
+            sys.exit(0)
+        print("Error: not signed in; run 'agy.exe login' to sign in", file=sys.stderr)
+        sys.exit(1)
+    token.parent.mkdir(parents=True, exist_ok=True)
+    token.write_text("t", encoding="utf-8")
+    print("Signed in.")
+    sys.exit(0)
+if args[:1] == ["usage"]:
+    pct = float(os.environ.get("FAKE_AGY_PCT", "42")) / 100
+    print(json.dumps({"status": "SUCCESS", "command": {"name": "usage", "data": {"groups": [
+        {"name": "Gemini Models", "buckets": [
+            {"window": "weekly", "remaining_fraction": 0.9, "reset_time": "2026-12-18T10:12:19Z"},
+            {"window": "5h", "remaining_fraction": pct, "reset_time": "2026-12-11T15:12:19Z"}]},
+        {"name": "Claude and GPT models", "buckets": [{"window": "5h"}]}]}}}))
+    sys.exit(0)
+if "-p" not in args:
+    print("fake agy: interactive mode not supported", file=sys.stderr)
+    sys.exit(2)
+prompt = args[args.index("-p") + 1]
+if mode == "logged_out" or not token.exists():
+    print("Authentication required. Please visit the URL to log in:", file=sys.stderr)
+    print("error: authentication failed or timed out", file=sys.stderr)
+    sys.exit(1)
+if mode == "quota":
+    print('AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","code":429,"message":"You have exhausted your quota on this model."}',
+          file=sys.stderr)
+    sys.exit(3)
+if "SWARM_TASK.md" in prompt:
+    tid = os.environ.get("SWARM_TASK_ID", "unknown")
+    Path("swarm/reports").mkdir(parents=True, exist_ok=True)
+    Path("swarm/reports/%s.md" % tid).write_text("fake agy did the task\n", encoding="utf-8")
+    Path("agy_hello.md").write_text("hello from fake agy\n", encoding="utf-8")
+print("OK")
+'''
+
+
+def make_fake_agy(bindir: Path) -> Path:
+    bindir.mkdir(parents=True, exist_ok=True)
+    script = bindir / "fake_agy.py"
+    script.write_text(FAKE_AGY, encoding="utf-8")
+    if os.name == "nt":
+        (bindir / "agy.cmd").write_text('@"%s" "%s" %%*\r\n' % (sys.executable, script), encoding="utf-8")
+    else:
+        sh = bindir / "agy"
+        sh.write_text('#!/bin/sh\nexec "%s" "%s" "$@"\n' % (sys.executable, script), encoding="utf-8")
+        sh.chmod(0o755)
+    return bindir
 
 
 PASSED = 0
@@ -501,6 +571,101 @@ def main():
         ok("already-running task moves once peer_dead_sec passes",
            tid_r not in remaining_at_dead and all_after_dead.get(tid_r) in ("utkarsh-pc", "vachana-pc"),
            f"moved_to={all_after_dead.get(tid_r)}")
+
+        # ---------- 11. agy harness (Gemini Neon), Neon-only-via-agy rule, swarm add <tool> ----------
+        from swarmlib import harness, usage
+        fakebin = make_fake_agy(tmp / "fakebin")
+        agy_log = tmp / "fake_agy_log.jsonl"
+        agy_env = {"PATH": str(fakebin) + os.pathsep + os.environ.get("PATH", ""),
+                   "FAKE_AGY_LOG": str(agy_log)}
+        bare5 = make_bare_repo(tmp, "agy.git")
+        pc_agy = tmp / "pc_agy"
+        r = swarm_cli(pc_agy, port, "join", "agyswarm", str(bare5), "--machine", "vivek-pc",
+                      "--workers", "fake", "--boss-agents", "fake", "--yes", "--no-autostart", "--no-test",
+                      extra_env=agy_env)
+        ok("join swarm for agy tests", r.returncode == 0, (r.stdout or r.stderr).strip().splitlines()[-1:])
+
+        r = swarm_cli(pc_agy, port, "add", "agy", "--name", "x", extra_env=agy_env)
+        os.environ.update({"SWARM_HOME": str(pc_agy), **agy_env})
+        util.set_active_swarm("agyswarm")
+        gitops.sync_main()
+        agy_w = next((w for w in config.workers("vivek-pc") if w["name"] == "x-neon"), None)
+        ok("swarm add agy --name x creates the right worker",
+           r.returncode == 0 and agy_w is not None and agy_w["harness"] == "agy"
+           and agy_w["model"] == "agy/gemini-4-neon-high" and agy_w["profile"] == "x-agy",
+           (r.stdout or r.stderr).strip().replace("\n", " | ")[-300:])
+        calls = [json.loads(line) for line in agy_log.read_text(encoding="utf-8").splitlines()]
+        prof_home = str(util.profiles_dir() / "x-agy" / "agy")
+        ok("agy runs in its own profile folder with file-based login",
+           calls and all(c["home"] == prof_home and c["ssh"] for c in calls),
+           "%d calls, home=%s" % (len(calls), calls[-1]["home"] if calls else "-"))
+        ok("agy command line: -p prompt last, model without agy/ prefix",
+           any(c["args"][-2] == "-p" and c["args"][c["args"].index("--model") + 1] == "gemini-4-neon-high"
+               for c in calls if "--model" in c["args"]))
+
+        agy_w = agy_w or {"name": "x-neon", "harness": "agy", "model": "agy/gemini-4-neon-high",
+                          "profile": "x-agy", "usage_provider": "agy", "usage_match": "Gemini"}
+        u = usage.usage_for(agy_w)
+        ok("agy usage read from 'agy usage --json' (lowest Gemini bucket)",
+           u["remaining_pct"] == 42 and u["resets_at"], str(u))
+
+        # End to end: queue -> agy worker runs it -> branch pushed -> boss can review
+        tf_agy = tmp / "task_agy.md"
+        tf_agy.write_text("# Say hello\nCreate agy_hello.md saying hello.\n", encoding="utf-8")
+        r_q = swarm_cli(pc_agy, port, "queue", "vivek-pc/x-neon", str(tf_agy), extra_env=agy_env)
+        tid_agy = r_q.stdout.strip().split()[0] if r_q.returncode == 0 and r_q.stdout.strip() else "missing"
+        gitops.sync_main()
+        qp = [p for p in tasks.queued("vivek-pc", "x-neon") if p.stem == tid_agy]
+        res_agy = tasks.run_task(agy_w, qp[0]) if qp else {"status": "no queue file"}
+        gitops.fetch_task_ref(tid_agy)
+        r_rev = swarm_cli(pc_agy, port, "review", tid_agy, extra_env=agy_env)
+        ok("agy worker runs a task end to end (pushed, reviewable)",
+           res_agy.get("status") == "done" and tid_agy in gitops.remote_task_branches()
+           and "fake agy did the task" in r_rev.stdout and "agy_hello.md" in r_rev.stdout,
+           "status=%s" % res_agy.get("status"))
+
+        # Out of quota -> worker is OUT OF TOKENS (not a fault)
+        os.environ["FAKE_AGY_MODE"] = "quota"
+        r_q2 = swarm_cli(pc_agy, port, "queue", "vivek-pc/x-neon", str(tf_agy), extra_env=agy_env)
+        tid_q = r_q2.stdout.strip().split()[0] if r_q2.returncode == 0 and r_q2.stdout.strip() else "missing"
+        gitops.sync_main()
+        qp2 = [p for p in tasks.queued("vivek-pc", "x-neon") if p.stem == tid_q]
+        res_q = tasks.run_task(agy_w, qp2[0]) if qp2 else {"status": "no queue file"}
+        listener.STATES.clear()
+        listener._sync_states([agy_w])
+        st_q = listener.STATES["x-neon"]
+        listener._finish_task(agy_w, st_q, res_q)
+        shown = dashboard._worker_display_state(dict(state=st_q["state"], problem=st_q["problem"]), False)
+        ok("agy out-of-quota marks worker OUT OF TOKENS, not a fault",
+           res_q.get("status") == "blocked" and st_q["problem"] == "tokens" and shown[0] == "OUT OF TOKENS",
+           "result=%s shown=%s" % (res_q, shown))
+        os.environ["FAKE_AGY_MODE"] = "logged_out"
+        ok("agy logged-out output is classified logged_out",
+           harness.classify(harness.run_agent(agy_w, tmp, harness.QUICK_PROMPT, 60)) == "logged_out")
+        os.environ.pop("FAKE_AGY_MODE", None)
+
+        # Neon only through agy
+        r_bad = swarm_cli(pc_agy, port, "add", "--harness", "omp", "--model", "google-antigravity/gemini-4-neon",
+                          "--name", "bad", extra_env=agy_env)
+        ok("swarm add refuses Neon through omp",
+           r_bad.returncode != 0 and "only through agy" in r_bad.stdout, r_bad.stdout.strip()[-160:])
+        omp_neon = {"name": "bad", "harness": "omp", "model": "google-antigravity/gemini-4-neon", "profile": None}
+        res_bad = harness.run_agent(omp_neon, tmp, harness.QUICK_PROMPT, 30)
+        ok("Neon via omp is never run (refused before starting)",
+           res_bad.code == 126 and harness.classify(res_bad) == "wrong_harness", res_bad.err)
+        hb_neon = {"vivek-pc": {"machine": "vivek-pc", "ts": time.time(), "queued": {}, "workers": [
+            dict(omp_neon, enabled=True, state="idle", remaining_pct=90)]}}
+        ok("routing never picks a Neon worker that is not agy", tasks.pick_worker("hard", hb_neon) is None)
+        ok("Astra still blocked with agy", config.is_blocked("agy/gemini-astra", "agy"))
+        r_old = swarm_cli(pc_agy, port, "add", "--harness", "agy", "--model", "agy/gemini-4-hydrogen-high",
+                          "--name", "y-hydrogen", extra_env=agy_env)
+        gitops.sync_main()
+        ok("old form swarm add --harness/--model still works",
+           r_old.returncode == 0 and any(w["name"] == "y-hydrogen" and w["profile"] == "y-hydrogen"
+                                         for w in config.workers("vivek-pc")), r_old.stdout.strip()[-160:])
+        r_unk = swarm_cli(pc_agy, port, "add", "copilot", "--name", "z", extra_env=agy_env)
+        ok("swarm add <unknown tool> lists known tools",
+           r_unk.returncode != 0 and "agy, claude, codex" in r_unk.stdout, r_unk.stdout.strip())
 
         total = PASSED + len(FAILURES)
         if FAILURES:

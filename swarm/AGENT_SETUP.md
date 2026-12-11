@@ -8,7 +8,7 @@
 
 Goal: this PC joins the swarm. It runs a listener and a watchdog that start at login. It pushes a heartbeat to `hb/<machine>` every ~60 s and runs tasks the boss queues for its workers.
 
-Requirements: git, Python 3.10+, and OMP (`omp`) logged in to this PC's accounts. Linux also needs `gh` logged in.
+Requirements: git, Python 3.10+, and OMP (`omp`) logged in to this PC's accounts (agy too, for Gemini Neon workers). Linux also needs `gh` logged in.
 
 ## Steps
 1. Go to the repo root (the clone of VivekTiwary-25/AetherStream).
@@ -24,6 +24,21 @@ Requirements: git, Python 3.10+, and OMP (`omp`) logged in to this PC's accounts
    - Linux:   `sh swarm/setup.sh --machine <name> --workers <list> --yes`
 4. Setup ends with `swarm test`. Every line must be PASS. For a FAIL, follow the `fix:` hint, then run `swarm test` again.
 5. Run `swarm up`, then `swarm status`. This machine should show a fresh heartbeat.
+
+## Adding an account: `swarm add <tool> --name <person>` (a human runs this)
+No model names needed. The tool maps to its models through the `"tool"` field in `swarm/config/presets.json`:
+```
+swarm add codex  --name utkarsh   # Codex via omp: one worker per Codex preset, one shared login
+swarm add claude --name shared    # Claude Code
+swarm add agy    --name vachana   # Gemini Neon via agy (Google Antigravity CLI)
+```
+It logs that account in inside `~/.swarm/profiles/<person>-<tool>/`, so nobody's own login is touched,
+quick-tests every worker, and registers only the ones that pass (named `<person>-<preset>`, e.g. `vachana-neon`).
+- agy login: agy shows a Google sign-in link. Open it, sign in with **that person's** Google account,
+  then paste the code back into the terminal. `agy login --status` in the profile is printed so you can check the account.
+- Neon runs **only** through agy. swarm refuses Neon on any other harness. Astra is never allowed.
+- `swarm remove <worker>` keeps the login while another worker still uses it.
+- The old form still works: `swarm add --harness omp|claude|agy --model <model> --name <worker>`.
 
 ## Don'ts
 - Don't edit files outside `swarm/`. Don't force-push anything except what swarm itself does (`hb/*`).

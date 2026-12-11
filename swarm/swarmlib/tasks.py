@@ -13,7 +13,7 @@ from pathlib import Path
 from . import config, gitops, harness, util
 
 KEY_ORDER = ["id", "title", "kind", "files", "created", "moved_from"]
-BLOCKING = ("key_expired", "logged_out", "tokens", "bad_model", "offline", "no_agent")
+BLOCKING = ("key_expired", "logged_out", "tokens", "bad_model", "offline", "no_agent", "wrong_harness")
 _done_lock = threading.Lock()
 
 PROMPT = """# Task {id}: {title}
@@ -143,7 +143,7 @@ def pick_worker(kind, heartbeats, exclude=frozenset()):
             pct = w.get("remaining_pct")
             if pct is not None and pct <= settings.get("low_usage_pct", 3):
                 continue
-            if config.is_never_model(model, routing):
+            if config.is_never_model(model, routing) or config.harness_problem(model, w.get("harness")):
                 continue
             index = next((i for i, p in enumerate(patterns) if fnmatch.fnmatch(model, p)), None)
             if index is None:

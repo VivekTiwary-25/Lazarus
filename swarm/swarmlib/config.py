@@ -96,6 +96,18 @@ def is_never_model(model, routing_cfg=None):
     return any(fnmatch.fnmatch(m, p.lower()) for p in (r.get("never_models") or []))
 
 
+def harness_problem(model, harness_name):
+    """Why this model may not run under this harness, or None. Rule: Neon runs only through agy."""
+    if "neon" in (model or "").lower() and (harness_name or "") != "agy":
+        return "Gemini Neon runs only through agy, never through %s." % (harness_name or "another harness")
+    return None
+
+
+def is_blocked(model, harness_name, routing_cfg=None):
+    """True if a worker with this model/harness must never be created or given work."""
+    return is_never_model(model, routing_cfg) or harness_problem(model, harness_name) is not None
+
+
 def settings():
     result = dict(routing()["settings"])
     # test hook: SWARM_SETTINGS_OVERRIDE='{"peer_dead_sec": 60}'

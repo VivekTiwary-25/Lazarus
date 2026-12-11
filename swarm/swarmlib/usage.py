@@ -6,6 +6,7 @@
 
 """Usage tracking with parallel profile refresh."""
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import json
 import threading
 
@@ -106,6 +107,58 @@ def _claude_usage(worker):
     return _answer(limits)
 
 
+def _agy_groups(worker):
+    """Quota groups from `agy usage --json` (cached like omp reports), or None if agy can't tell."""
+    key = "agy:" + (worker.get("profile") or "default")
+    with _cache_lock:
+        entry = (util.load_json(_cache_path(), {}) or {}).get(key) or {}
+    ttl = config.settings().get("usage_refresh_sec", 300)
+    if entry.get("groups") is not None and util.now() - entry.get("ts", 0) < ttl:
+        return entry["groups"]
+    agy = util.which("agy")
+    res = util.run([agy, "usage", "--json"], env=harness.env_for(worker), timeout=60) if agy else None
+    groups = None
+    if res is not None and res.code == 0:
+        try:
+            groups = ((json.loads(res.out).get("command") or {}).get("data") or {}).get("groups")
+        except (ValueError, AttributeError):
+            groups = None
+    if not isinstance(groups, list):
+        return entry.get("groups")
+    with _cache_lock:
+        cache = util.load_json(_cache_path(), {}) or {}
+        cache[key] = {"ts": util.now(), "groups": groups}
+        util.save_json(_cache_path(), cache)
+    return groups
+
+
+def _iso_epoch(text):
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp() if text else None
+    except ValueError:
+        return None
+
+
+def _agy_usage(worker):
+    """agy groups models that share one quota (e.g. "Gemini Models", "Claude and GPT models").
+    usage_match picks the group by name; buckets without a number are skipped, never guessed."""
+    match = (worker.get("usage_match") or "").lower()
+    limits = []
+    for group in _agy_groups(worker) or []:
+        gname = group.get("name") or ""
+        if match and match not in gname.lower():
+            continue
+        for b in group.get("buckets") or []:
+            frac = b.get("remaining_fraction")
+            if frac is None:
+                continue
+            label = "%s %s" % (gname, b.get("window") or b.get("name") or "")
+            limits.append({"remaining_pct": int(round(float(frac) * 100)),
+                           "resets_at": _iso_epoch(b.get("reset_time")),
+                           "label": label.strip(), "window": b.get("window") or label})
+    return _answer(limits)
+
+
 def usage_for(worker):
     data = util.load_json(util.state_dir() / "fake_usage.json", {}) or {}
     if data.get(worker["name"]) is not None:
@@ -116,6 +169,8 @@ def usage_for(worker):
         return {"remaining_pct": 100, "resets_at": None, "label": "fake"}
     if kind == "claude":
         return _claude_usage(worker)
+    if kind == "agy":
+        return _agy_usage(worker)
     limits = _limits(_reports_for(worker), harness.provider_of(worker),
                      worker.get("usage_match") or "")
     return _answer(limits)

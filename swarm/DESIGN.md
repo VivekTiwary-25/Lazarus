@@ -59,8 +59,8 @@ workers(m=None) -> list[dict]
 save_machine_cfg(cfg) -> None  # writes file in repo_dir (caller commits via gitops.commit_to_main)
 presets() -> dict
 ```
-Worker dict: `{"name":"codex-luna","harness":"omp"|"claude"|"fake","model":"openai-codex/gpt-6-luna","profile":null|"<name>","usage_provider":"openai-codex","usage_match":"","kinds":["routine"],"enabled":true}`.
-`profile` set ⇒ isolated login dir `home()/profiles/<profile>/` (omp: env `PI_CODING_AGENT_DIR=<dir>/omp`; claude: env `CLAUDE_CONFIG_DIR=<dir>/claude`). `profile` null ⇒ the PC owner's normal login.
+Worker dict: `{"name":"codex-luna","harness":"omp"|"claude"|"agy"|"fake","model":"openai-codex/gpt-6-luna","profile":null|"<name>","usage_provider":"openai-codex","usage_match":"","kinds":["routine"],"enabled":true}`.
+`profile` set ⇒ isolated login dir `home()/profiles/<profile>/` (omp: env `PI_CODING_AGENT_DIR=<dir>/omp`; claude: env `CLAUDE_CONFIG_DIR=<dir>/claude`; agy: env `USERPROFILE=HOME=<dir>/agy` plus `SSH_CONNECTION` set, which makes agy keep its login in a token file there instead of the shared OS keyring). `profile` null ⇒ the PC owner's normal login.
 
 DEFAULT_ROUTING / routing.json:
 ```json
@@ -132,6 +132,7 @@ Login commands: omp + no profile: `omp login <provider>`; omp + profile: `swarm 
 - harness omp: `omp usage --json` with the worker's env (cache per env in usage_cache.json for usage_refresh_sec). JSON: `reports[]` each `{"provider", "limits":[{"label", "amount":{"remaining": <0-100 percent REMAINING>}, "window":{"resetsAt": <epoch ms>}}]}`. provider = worker.usage_provider or model prefix before "/". Filter limits by `usage_match` substring of label (case-insensitive) if set. Take the limit with min remaining. Missing provider ⇒ None (unknown).
 - harness claude with no profile: same as omp provider "anthropic" (default env). Backup: `state_dir()/claude_statusline.json` (written by swarm/tools/statusline.py: statusline JSON `rate_limits.five_hour.used_percentage`, `rate_limits.seven_day.used_percentage`, remaining = 100 - used).
 - claude with profile: statusline backup file `<profile>/claude_statusline.json` if present else None.
+- harness agy: `agy usage --json` with the worker's env (cached). `command.data.groups[]` = quota groups ("Gemini Models", "Claude and GPT models"), each with `buckets[]` {`window`, `remaining_fraction` 0-1, `reset_time` ISO}. usage_match picks the group; lowest bucket wins; buckets without a number are skipped.
 - fake: 100, unless fake_usage.json has `{ "<worker>": <pct> }` (test injection; also applies to every harness).
 `boss_usage() -> list of {"window":"5h"|"7d","remaining_pct","resets_at"}` from anthropic report (default env) else statusline backup.
 All percentages stored and shown as REMAINING.
@@ -144,6 +145,8 @@ login_hint(worker) -> str    # human string for alerts (see alerts)
 agent_cmd(worker, prompt_text, cwd) -> list
    omp:    [omp, "-p", "--auto-approve", "--no-title", "--model", model, "--max-time", "<timeout>m", "--cwd", cwd, prompt_text]
    claude: [claude, "-p", "--dangerously-skip-permissions", (--model model if model), prompt_text]
+   agy:    [agy, "--dangerously-skip-permissions", "--model", model without "agy/", "-p", prompt_text]   (-p takes the prompt as its value)
+   Rule: a model containing "neon" runs only under harness agy (config.harness_problem); run_agent refuses otherwise (exit 126 -> problem wrong_harness), dispatch/routing/boss skip it, swarm add/setup refuse it.
    fake:   [sys.executable, "-c", FAKE_SCRIPT]  # writes swarm/reports/<id>.md and fake_output.txt; reads SWARM_TASK_ID env
 run_agent(worker, cwd, prompt_text, timeout_s) -> Result   # agent processes MAY be killed on timeout (they are not git)
 classify(result) -> None | "key_expired" | "logged_out" | "tokens" | "bad_model" | "offline"
@@ -220,7 +223,8 @@ Rules:
 | watch | full-screen dashboard every 3 s (reads view.json; shows its own refresh time; red banner if listener not running or view.json older than 3 min) |
 | fix | heal ladder now: net, locks, half-done ops, sync_main, push heartbeat, start listener if down flag absent; prints each action |
 | test [--no-agents] | PASS/FAIL lines: python, git, omp/claude present per worker, config, net, fetch, heartbeat push+read-back, usage per worker, quick_test per worker (unless --no-agents), fake task end-to-end (fake harness in a worktree on task/selftest-<machine>-<ts>, push, verify remote, delete remote branch), listener/watchdog/autostart status (info). Exit 1 on any FAIL |
-| add [--harness omp|claude] [--name N] [--model M] [--provider P] | isolated profile dir, run login interactively, quick_test, register worker (commit cfg), event |
+| add <tool> --name <person> | tool = codex/claude/agy; presets tagged `"tool"` become workers `<person>-<preset>` sharing profile `<person>-<tool>`: one login, quick_test each, register those that pass |
+| add [--harness omp|claude|agy] [--name N] [--model M] [--provider P] | isolated profile dir, run login interactively, quick_test, register worker (commit cfg), event |
 | remove <name> | logout (claude: `claude auth logout` with CLAUDE_CONFIG_DIR) + delete profile dir, unregister, event. Refuses workers without profile unless --force (then only unregisters) |
 | login <worker> | run that worker's login with its env |
 | queue <target> <file|-> [--title T] [--kind K] [--files a,b] | target = machine/worker or a kind (routine/hard/second ⇒ pick_worker). Adds front matter, commits to main. Prints id |

@@ -71,11 +71,23 @@ def _build_parser():
     s.add_argument("rest", nargs="*")
     s.add_argument("--force", action="store_true")
 
-    s = sub.add_parser("add", help="add a borrowed account as a worker")
-    s.add_argument("--harness", choices=["omp", "claude"], default="omp")
-    s.add_argument("--name")
-    s.add_argument("--model")
-    s.add_argument("--provider")
+    s = sub.add_parser(
+        "add", help="add an account (yours or borrowed) as worker(s)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Add an account as worker(s). Its login lives in its own profile folder, "
+                    "so nobody's own login is touched. The worker is registered only if its test passes.",
+        epilog="examples:\n"
+               "  swarm add codex --name utkarsh    Codex account -> one worker per Codex preset\n"
+               "  swarm add claude --name shared    Claude Code account\n"
+               "  swarm add agy --name vachana      Gemini Neon through agy (Neon runs ONLY through agy)\n"
+               "  swarm add --harness omp --model openai-codex/gpt-6-luna --name x   (old form, one model)\n"
+               "Tools map to models through the \"tool\" field in swarm/config/presets.json.")
+    s.add_argument("tool", nargs="?", help="codex | claude | agy  (omit to use --harness/--model)")
+    s.add_argument("--harness", choices=["omp", "claude", "agy"], default="omp",
+                   help="old form only (default omp)")
+    s.add_argument("--name", help="with a tool: whose account it is (e.g. utkarsh); old form: worker name")
+    s.add_argument("--model", help="old form only: exact model, e.g. openai-codex/gpt-6-luna")
+    s.add_argument("--provider", help="old form only: usage provider (default: model prefix)")
 
     s = sub.add_parser("remove", help="remove a worker")
     s.add_argument("name")

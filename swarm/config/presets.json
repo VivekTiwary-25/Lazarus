@@ -9,7 +9,8 @@
     "kinds": [
       "routine"
     ],
-    "enabled": true
+    "enabled": true,
+    "tool": "codex"
   },
   "codex-sol": {
     "name": "codex-sol",
@@ -21,7 +22,8 @@
     "kinds": [
       "hard"
     ],
-    "enabled": true
+    "enabled": true,
+    "tool": "codex"
   },
   "codex-terra": {
     "name": "codex-terra",
@@ -33,7 +35,8 @@
     "kinds": [
       "hard"
     ],
-    "enabled": true
+    "enabled": true,
+    "tool": "codex"
   },
   "grok": {
     "name": "grok",
@@ -148,6 +151,56 @@
     "profile": null,
     "usage_provider": "anthropic",
     "usage_match": "",
+    "kinds": [
+      "hard"
+    ],
+    "enabled": true,
+    "tool": "claude"
+  },
+  "neon": {
+    "name": "neon",
+    "harness": "agy",
+    "model": "agy/gemini-4-neon-high",
+    "profile": null,
+    "usage_provider": "agy",
+    "usage_match": "Gemini",
+    "kinds": [
+      "hard"
+    ],
+    "enabled": true,
+    "tool": "agy"
+  },
+  "hydrogen": {
+    "name": "hydrogen",
+    "harness": "agy",
+    "model": "agy/gemini-4-hydrogen-high",
+    "profile": null,
+    "usage_provider": "agy",
+    "usage_match": "Gemini",
+    "kinds": [
+      "routine"
+    ],
+    "enabled": true
+  },
+  "carbon": {
+    "name": "carbon",
+    "harness": "agy",
+    "model": "agy/gemini-4-carbon-high",
+    "profile": null,
+    "usage_provider": "agy",
+    "usage_match": "Gemini",
+    "kinds": [
+      "second"
+    ],
+    "enabled": true
+  },
+  "agy-opus": {
+    "name": "agy-opus",
+    "harness": "agy",
+    "model": "agy/claude-opus-5-5-high",
+    "profile": null,
+    "usage_provider": "agy",
+    "usage_match": "Claude",
     "kinds": [
       "hard"
     ],

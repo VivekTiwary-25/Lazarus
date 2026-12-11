@@ -281,7 +281,7 @@ def _usable_worker():
             continue
         if not allow_fake and w.get("harness") == "fake":
             continue
-        if config.is_never_model(w.get("model") or ""):
+        if config.is_blocked(w.get("model") or "", w.get("harness")):
             continue
         # Check live/cached usage so we NEVER pick a worker out of tokens
         try:

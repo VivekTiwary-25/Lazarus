@@ -466,11 +466,14 @@ def _dispatch(me, workers, routing, finished):
     now = util.now()
     for w in workers:
         st = STATES[w["name"]]
+        if st["state"] == "idle" and config.harness_problem(w.get("model"), w.get("harness")):
+            _block(w, st, "wrong_harness")  # e.g. Neon via omp: never run it, show an alert
+            continue
         pending = [p for p in _queued(me, w["name"]) if p.stem not in skip and p.stem not in st["failed"]]
         if not pending:
             st["queued_since"] = None
             continue
-        if st["state"] != "idle" or config.is_never_model(w.get("model"), routing):
+        if st["state"] != "idle" or config.is_blocked(w.get("model"), w.get("harness"), routing):
             continue
         if cap is not None and _busy_count() >= int(cap):
             st["queued_since"] = None
