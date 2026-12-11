@@ -105,19 +105,19 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 13
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 22:48:23)
-- **Reason:** boss PC vivek-pc down (2m ago)
+- **Epoch:** 14
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 22:49:14)
+- **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (4)
+### Waiting for Review (5)
+- `t261211-2240-02fe` (utkarsh-pc/codex-sol): UI Design Tokens & WCAG AAA Contrast Spec for the 3 Elderly ICU Restyle Options (Docs Only — No Kotlin!)
 - `t261211-2241-218e` (vivek-pc/codex-sol): Core-VSR: Implement Per-Clip Brightness Normalization in `OnnxVisualPreprocessor` + Tests
 - `t261211-2241-91cb` (utkarsh-pc/codex-luna): ML-Python + Scripts: Align `sentence_lm_eval.py` to 80/20 Hybrid & Wire Optional Magnet Eval Into `pull_and_eval.ps1`
 - `t261211-2241-9ca5` (utkarsh-pc/claude): Pitch Docs: Draft 3-Minute `"I need blanket"` Live Demo Script + Tighten `PITCH_CHEATSHEET.md` & `DEMO_RUNBOOK.md`
 - `t261211-2241-fee1` (utkarsh-pc/codex-terra): App Tests: Offline Bundled Emergency WAV Integrity & Multilingual Vocab Completeness Test (JVM)
 
-### Queued / Running (5)
-- `t261211-2240-02fe` (utkarsh-pc/codex-sol): UI Design Tokens & WCAG AAA Contrast Spec for the 3 Elderly ICU Restyle Options (Docs Only — No Kotlin!)
+### Queued / Running (4)
 - `t261211-2240-803d` (utkarsh-pc/utkarsh-neon): UI Design Mockups ONLY (No Kotlin Code): 3 Elderly ICU Restyle Options (Word Mode + Emergency Menu)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
