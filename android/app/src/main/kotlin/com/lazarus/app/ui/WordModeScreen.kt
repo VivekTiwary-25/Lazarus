@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,7 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,6 +72,11 @@ data class VisionDebugSummary(
     val lastClipSummary: String? = null,
     val savedCropMessage: String? = null,
 )
+
+internal fun sosBarContentDescription(): String = "SOS Call nurse"
+
+internal fun holdToMouthContentDescription(isCapturing: Boolean): String =
+    if (isCapturing) "Capturing lip motion" else "Hold to mouth word"
 
 @Composable
 fun WordModeScreen(
@@ -103,24 +112,26 @@ fun WordModeScreen(
         3f / 4f
     }
 
-    Column(
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Live Camera Feed Card + Hero 9-dot Face Overlay + 96x96 ROI thumbnail
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(20.dp))
-                .background(LazarusColors.Navy)
-                .border(
-                    width = if (visionDebug.isCapturing) 2.dp else 1.dp,
-                    color = if (visionDebug.isCapturing) LazarusColors.Teal else LazarusColors.Border,
-                    shape = RoundedCornerShape(20.dp),
-                ),
-            contentAlignment = Alignment.Center,
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Live Camera Feed Card + Hero 9-dot Face Overlay + 96x96 ROI thumbnail
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(0.72f)
+                    .heightIn(min = 176.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(LazarusColors.Navy)
+                    .border(
+                        width = if (visionDebug.isCapturing) 2.dp else 1.dp,
+                        color = if (visionDebug.isCapturing) LazarusColors.Teal else LazarusColors.Border,
+                        shape = RoundedCornerShape(20.dp),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
             if (cameraGranted) {
                 FrontCameraView(
                     onImage = onCameraImage,
@@ -158,18 +169,29 @@ fun WordModeScreen(
                             .clip(RoundedCornerShape(8.dp))
                             .background(LazarusColors.Navy.copy(alpha = 0.85f))
                             .border(1.dp, LazarusColors.Teal, RoundedCornerShape(8.dp))
-                            .clickable(onClick = onSaveDebugCrops)
+                            .semantics {
+                                contentDescription = "Save mouth crops"
+                                role = Role.Button
+                            }
+                            .clickable(role = Role.Button, onClick = onSaveDebugCrops)
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CameraAlt,
-                            contentDescription = "Save mouth crops",
+                            contentDescription = null,
                             tint = LazarusColors.Teal,
                             modifier = Modifier.size(13.dp),
                         )
-                        Text("Save Crop", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Save Crop",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                     }
                 }
 
@@ -236,23 +258,16 @@ fun WordModeScreen(
                     }
                 }
             }
-            if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
-                GazeCalibrationOverlay(
-                    step = uiState.calibrationStep,
-                    progress = uiState.calibrationProgress,
-                    faceDetected = uiState.faceDetected,
-                    onSkip = onSkipCalibration,
-                )
-            }
         }
 
         // Status row: Lips ✓ Eyes ✓ + Hold-to-Mouth fallback + Language pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -261,21 +276,25 @@ fun WordModeScreen(
                         .clip(CircleShape)
                         .background(LazarusColors.CardWhite)
                         .border(1.dp, LazarusColors.Border, CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = if (lipsOk) "Lips ✓" else "Lips ·",
                         color = if (lipsOk) LazarusColors.TealDeep else LazarusColors.MutedText,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     Text(
                         text = if (eyesOk) "Eyes ✓" else "Eyes ·",
                         color = if (eyesOk) LazarusColors.TealDeep else LazarusColors.MutedText,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
 
@@ -286,7 +305,11 @@ fun WordModeScreen(
                         .background(if (visionDebug.isCapturing) LazarusColors.Teal else LazarusColors.CardWhite)
                         .border(1.dp, if (visionDebug.isCapturing) LazarusColors.TealDeep else LazarusColors.Border, CircleShape)
                         .alpha(if (isGazeConfirming) 0.45f else 1f)
-                        .semantics { if (isGazeConfirming) disabled() }
+                        .semantics {
+                            contentDescription = holdToMouthContentDescription(visionDebug.isCapturing)
+                            role = Role.Button
+                            if (isGazeConfirming) disabled()
+                        }
                         .pointerInput(isGazeConfirming, onManualHoldStart, onManualHoldEnd) {
                             if (!isGazeConfirming) {
                                 detectTapGestures(
@@ -301,13 +324,16 @@ fun WordModeScreen(
                                 )
                             }
                         }
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     Text(
                         text = if (visionDebug.isCapturing) "Capturing…" else "Hold Mouth",
                         color = LazarusColors.Navy,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -319,20 +345,26 @@ fun WordModeScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
+                .weight(1.28f)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (enrolledWordsCount == 0 && uiState.fsmState != LazarusFsmState.CALIBRATING) {
                 Text(
-                    text = "No words enrolled yet — record in Recorder or open Settings -> Enroll",
-                    color = LazarusColors.MutedText,
+                    text = "No words enrolled yet — record in Recorder or open Settings → Enroll",
+                    color = LazarusColors.Navy,
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(LazarusColors.CardWhite)
-                        .clickable(onClick = onOpenRecorder)
+                        .background(LazarusColors.SoftAmberBg)
+                        .border(1.dp, LazarusColors.SoftAmberBorder, RoundedCornerShape(12.dp))
+                        .semantics {
+                            contentDescription = "No words enrolled yet. Open Data Recorder or Diagnostics to enroll."
+                            role = Role.Button
+                        }
+                        .clickable(role = Role.Button, onClick = onOpenRecorder)
                         .padding(12.dp),
                 )
             }
@@ -370,7 +402,11 @@ fun WordModeScreen(
                 .clip(RoundedCornerShape(16.dp))
                 .background(LazarusColors.SoftRedBg)
                 .border(1.dp, LazarusColors.SoftRedBorder, RoundedCornerShape(16.dp))
-                .clickable(onClick = onOpenSosMenu),
+                .semantics {
+                    contentDescription = sosBarContentDescription()
+                    role = Role.Button
+                }
+                .clickable(role = Role.Button, onClick = onOpenSosMenu),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -386,6 +422,18 @@ fun WordModeScreen(
                 color = LazarusColors.AccentRedDeep,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        }
+        if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
+            GazeCalibrationOverlay(
+                step = uiState.calibrationStep,
+                progress = uiState.calibrationProgress,
+                faceDetected = uiState.faceDetected,
+                onSkip = onSkipCalibration,
+                modifier = Modifier.fillMaxSize(),
             )
         }
     }
