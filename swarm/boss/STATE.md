@@ -105,16 +105,17 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 28
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 00:14:06)
-- **Reason:** manual switch via swarm boss
+- **Epoch:** 29
+- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-12 00:21:26)
+- **Reason:** boss PC vivek-pc down (2m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
 ### Waiting for Review (0)
 - (none)
 
-### Queued / Running (4)
+### Queued / Running (5)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
-- `t261211-2323-abba` (vivek-pc/codex-sol): Core-Vision: Harden GazeRawExtractor/OneEuroFilter/LoadGovernor Against NaN & Degenerate Frames + JVM Edge Tests
-- `t261212-0006-b47c` (vivek-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
+- `t261211-2323-abba` (utkarsh-pc/codex-luna): Core-Vision: Harden GazeRawExtractor/OneEuroFilter/LoadGovernor Against NaN & Degenerate Frames + JVM Edge Tests
+- `t261212-0006-b47c` (utkarsh-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
+- `t261212-0014-67f2` (utkarsh-pc/codex-luna): Safety P1 Fix (Take 2): Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Verified Gradle Tests
