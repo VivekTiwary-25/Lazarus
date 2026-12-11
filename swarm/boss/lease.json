@@ -1,12 +1,12 @@
 {
-  "epoch": 2,
-  "boss": "vivek-pc/neon",
+  "epoch": 3,
+  "boss": "utkarsh-pc/claude",
   "backup_order": [
     "vivek-pc/neon",
     "utkarsh-pc/claude",
     "utkarsh-pc/codex-sol"
   ],
-  "since": 1796995245.3351874,
-  "switched_by": "vivek-pc",
-  "reason": "manual switch via swarm boss"
+  "since": 1796999197.7471585,
+  "switched_by": "auto:vivek-pc",
+  "reason": "boss vivek-pc/neon at 7% (Gemini Models 5h)"
 }

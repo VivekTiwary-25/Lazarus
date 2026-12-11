@@ -105,16 +105,15 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 2
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-11 19:53:23)
-- **Reason:** handover notes updated
+- **Epoch:** 3
+- **Current boss:** `utkarsh-pc/claude` (switched from `vivek-pc/neon` at 2026-12-11 19:56:38)
+- **Reason:** boss vivek-pc/neon at 7% (Gemini Models 5h)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/claude, utkarsh-pc/codex-sol
 
-### Waiting for Review (0)
-- (none)
-
-### Queued / Running (5)
+### Waiting for Review (1)
 - `t261211-1946-bb92` (utkarsh-pc/utkarsh-neon): App: Unit Tests for VocabRepository & Multilingual Sentence Formatting (`:app`)
+
+### Queued / Running (4)
 - `t261211-1951-ccf7` (vivek-pc/codex-sol): App UI: Wire Hero Dwell Widgets & Calibration Overlay into `WordModeScreen.kt` (`:app`)
 - `t261211-1951-dc7d` (vivek-pc/codex-luna): Core-VSR: Build 40-Word End-to-End Integration, Personalization Recovery & Undo Stress Tests
 - `t261211-1952-71eb` (utkarsh-pc/claude): App: Wire CalibrationProfileStore, GazeTelemetryLogger & Latency Tracking into `LazarusViewModel.kt` (`:app`)
