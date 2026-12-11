@@ -1,0 +1,50 @@
+[
+  {
+    "id": "P01",
+    "lang": "en",
+    "text": "I am in pain.",
+    "sha256": "18e5e0125b7f9ec23cde4e3ca21953ac21be99c0db0ffad1619d462b9ea424f4"
+  },
+  {
+    "id": "P02",
+    "lang": "en",
+    "text": "I need water.",
+    "sha256": "e779b6f62067837a37ed74a8ef075cf5122a81ea32aa691799c09452d8a95cbd"
+  },
+  {
+    "id": "P03",
+    "lang": "en",
+    "text": "Please call the nurse.",
+    "sha256": "95006d1891c14e41642f1ac8c779ed00640ffcb3e15a31801c6861588006a86d"
+  },
+  {
+    "id": "P04",
+    "lang": "en",
+    "text": "I need help right now.",
+    "sha256": "6562af5eef928543c2b64a0a68de5f4007b8a8c492fae416f3ff5ae08114ac3e"
+  },
+  {
+    "id": "P05",
+    "lang": "en",
+    "text": "I cannot breathe properly.",
+    "sha256": "a746da5a1469ff1348e83e1d94dd90889e88077a077c386fe2fdf723fa07a52b"
+  },
+  {
+    "id": "P06",
+    "lang": "en",
+    "text": "I am cold, I need a blanket.",
+    "sha256": "55579c94ed3e8b526fed5d81e46570699d7f4cfccf533313f974e31457276638"
+  },
+  {
+    "id": "P07",
+    "lang": "en",
+    "text": "I need to use the toilet.",
+    "sha256": "28a35cd24f10fa1afd62c10ea5358f63a62b6c1e690efb00315d2854165c3789"
+  },
+  {
+    "id": "P08",
+    "lang": "en",
+    "text": "Please call my family.",
+    "sha256": "c5b87d6c73b6fbe9dda065192c68aeb19068f0501d788e3a7f5e058d92347634"
+  }
+]
