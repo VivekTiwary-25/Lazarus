@@ -105,18 +105,18 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 23
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 23:42:26)
-- **Reason:** boss PC vivek-pc down (3m ago)
+- **Epoch:** 24
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 23:53:40)
+- **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (1)
-- `t261211-2335-2fd6` (utkarsh-pc/claude): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
+### Waiting for Review (3)
+- `t261211-2335-0b85` (utkarsh-pc/codex-luna): Pitch Deck Visuals Part 2 (Nano Banana, No Kotlin!): Learning Curve & Elderly ICU Ergonomics Slides
+- `t261211-2335-373f` (utkarsh-pc/codex-sol): Core-VSR Parity P2 Fix: Half-Up Frame Index Rounding in OnnxVisualPreprocessor + Golden Tests
+- `t261211-2344-d717` (utkarsh-pc/codex-terra): Core-VSR P0 Fix: Full-Vocab DTW (shortlistK=active.size) & Calibrated OovThresholds
 
-### Queued / Running (6)
+### Queued / Running (4)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
 - `t261211-2323-abba` (vivek-pc/codex-sol): Core-Vision: Harden GazeRawExtractor/OneEuroFilter/LoadGovernor Against NaN & Degenerate Frames + JVM Edge Tests
-- `t261211-2335-0b85` (utkarsh-pc/codex-luna): Pitch Deck Visuals Part 2 (Nano Banana, No Kotlin!): Learning Curve & Elderly ICU Ergonomics Slides
-- `t261211-2335-373f` (utkarsh-pc/codex-sol): Core-VSR Parity P2 Fix: Half-Up Frame Index Rounding in OnnxVisualPreprocessor + Golden Tests
 - `t261211-2341-df6a` (utkarsh-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
