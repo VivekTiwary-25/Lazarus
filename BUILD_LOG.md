@@ -1,69 +1,89 @@
-# Lazarus Build Log
+# Lazarus Build Log & Orchestrator Handover
 
-Updated continuously during the Dec 11, 2026 sprint on branch `build/app` (cloned at `D:\projects\Lazarus-app`).
-All claims below distinguish strictly between **host JVM / build verified** and **real phone verified**.
-
----
-
-## 1. Current Status
-
-- **Step 1 (App shell + Emergency phrase menu + offline EN/HI/KN TTS): DONE & VERIFIED ON `RMX3392` (Android 14).** (`2eb0a13`)
-- **Step 2 (Front CameraX + MediaPipe Face Landmarker + 96×96 mouth ROI + 128-D articulatory features + V-VAD): DONE & VERIFIED ON `RMX3392` (Android 14).**
-  - MediaPipe `FaceLandmarker` (`tasks-vision:1.2.0`, `face_landmarker.task` float16) runs live on **GPU delegate at 24.9 fps, 25–27 ms median latency (34–35 ms p90)** on `RMX3392` (`480×640` upright un-mirrored).
-  - Visually inspected 11 pulled real mouth crops (`96×96` grayscale PNG) + upright full frames: **upright, un-mirrored, V-VAD auto-captured 5 silent word clips**. Widened crop scale ratio from `0.55` → `0.78` so wide-open vowels and chin stay comfortably inside the `88×88` center crop for Engine A.
-- **Next — Step 3:** Data Recorder screen (record N takes per Core word locally: aligned `96×96` crops + `128-D` articulatory clips) + parallel implementation of `:core-lm`, `:core-gaze`, and `:core-vsr`.
+**Active Branch:** `main` (working clone `D:\projects\Lazarus-app`; `build/app` Steps 1–2 merged at `be9800a`)
+**Swarm Boss:** `vivek-pc/neon` (epoch 2) | **Backup Order:** `vivek-pc/neon, utkarsh-pc/claude, utkarsh-pc/codex-sol` *(never `vivek-pc/claude`, never `*astra*`; `utkarsh-pc/neon` not registered on `utkarsh-pc` yet)*
+**Phones:**
+- Vivek demo phone: Realme 9 Pro+ `RMX3392` (`EILZRCFQLZIZ6H6P`, Android 14) on `vivek-pc` (`100.89.161.1:5037`) — **ALL lip accuracy / learning / pitch metrics MUST use Vivek's face on this phone.**
+- Utkarsh phone: `RMX5108` (`VCU4AAP7KVN7FQGQ`) on `utkarsh-pc` (`100.68.32.39:5037`) — UI & gaze checks.
 
 ---
 
-## 2. Locked Product / Safety Decisions (Confirmed by Vivek, Dec 11)
+## 1. Current Status & Finish Line Checklist (Core on `RMX3392` in Airplane Mode)
 
-1. **Emergency & SOS:** Emergency phrase card single tap/dwell speaks immediately; red `SOS · Call nurse` bar opens Emergency Phrase Menu.
-2. **Word Mode Speech Safety:** Explicit Tap **Speak** + hands-free gaze **Speak** chip (only when sentence is non-empty); **never** auto-speaks on word selection.
-3. **Card Layout & Contracts:** Top-1 in **Centre** card (index 0), Top-2 **Left** (index 1), Top-3 **Right** (index 2); **Look Up** = Retry; `StateContracts.kt` (768-D embeddings) approved.
-
----
-
-## 3. Chosen Stack & Versions (Why)
-
-Prioritized **CPR Coach's phone-proven stack** over Gemini's unverified `compileSdk 37.2` / Compose `2026.12.00` setup:
-
-| Component | Chosen Version | Source | Rationale |
+| # | Core Gate Item | Status | Owner |
 |---|---|---|---|
-| **Gradle Wrapper** | `9.6.0` (`toolchainVersion=25`) | CPR Coach | Matches local OpenJDK 25.0.4 and AGP 9.4.0 cleanly. |
-| **AGP** | `9.4.0` | CPR Coach | Phone-proven; works with installed `android-37.0`. |
-| **Kotlin** | `2.2.10` | CPR Coach | Phone-proven with AGP 9.4.0 built-in Kotlin. |
-| **Android SDK** | `compileSdk = 37` (`37.0`), `minSdk = 28`, `targetSdk = 37` | CPR Coach | `minSdk = 28` enables phone-proven MediaPipe `1.2.0`. |
-| **Compose BOM** | `2026.02.01` | CPR Coach | Phone-proven & compatible with `android-37.0`. |
-| **CameraX** | `1.6.2` | CPR Coach | Proven live on `RMX3392` (`FrontCameraView`). |
-| **MediaPipe Tasks Vision** | `1.2.0` | CPR Coach | Proven live on `RMX3392` GPU delegate (`24.9 fps`, `25 ms` median). |
-| **ONNX Runtime Android** | `1.32.0` | Gemini recipe | Stable Maven Central; `arm64-v8a` + `noCompress += "onnx"`. |
-| **Room + KSP** | Room `2.8.5` + KSP `2.3.15` | Gemini recipe | KSP2 codegen verified (`embedding768`). |
-| **Kotlinx Serialization / OkHttp** | `1.8.1` / `4.12.0` | Kotlin 2.2 / Doc 01 | Avoids `compileSdk 37.1` metadata blockers. |
+| 1 | 5 s gaze calibration | In progress (`:core-gaze` queued) | `utkarsh-pc/claude` |
+| 2 | Emergency card speaks offline on tap / full dwell (EN/HI/KN) | Tap **DONE on `RMX3392`** (24 Piper/MMS WAVs); dwell pending Step 6 | Done (tap) / Batch 2 (dwell) |
+| 3 | Word mode: `"I" -> "need" -> "blanket"`, Top-3 (Top-1 centre), gaze + Centre Re-Arm Rule, N-gram LM, explicit Speak chip | In progress (Batch 1 parallel tracks) | Orchestrator + all workers |
+| 4 | Learning loop: "Learning your lips" meter rises & hard word becomes right | In progress (`:core-vsr` Room + prototype) | `vivek-pc/codex-*` |
+| 5 | Safety: OOV word -> `"Not sure, try again"`, nothing spoken | In progress (`OovRejectionGate`) | `vivek-pc/codex-sol` |
+| 6 | Undo removes last pick & reverts learning + LM counts | In progress (`PersonalizationRepository` + `IcuNgramLm`) | `vivek-pc/codex-luna` + `utkarsh-pc/codex-luna` |
+| 7 | Closer: Emergency phrase speaks in Hindi & Kannada offline | **DONE on `RMX3392`** (verified `P02` EN/HI/KN WAVs) | Done |
+| 8 | 3 consecutive full runs (1–7) on `RMX3392` in Airplane Mode, 0 crashes + tag `v1.0-core-demo` | Pending integration | Orchestrator |
 
 ---
 
-## 4. What Works on the Phone Right Now (`RMX3392`, Android 14)
+## 2. Dependency Graph & Parallel Work Split (Batch 1 + Backlog)
 
-- **Emergency Phrase Menu:** All 8 ICU phrases speak 100% offline in EN / HI / KN via bundled Piper/MMS WAV clips (`AudioTrack`), plus Android offline TTS for built sentences (`en-IN`, `hi-IN`).
-- **Live Camera + Face Tracking:** Front CameraX + MediaPipe `FaceLandmarker` GPU delegate (`24.9 fps`, `25–27 ms` median latency), Hero 9-dot teal overlay (`OneEuroFilter` smoothed) + `FACE LOCKED` pill + live `96×96` mouth ROI preview inset.
-- **Articulatory 128-D + V-VAD:** Procrustes-normalized lip features + 18 mouth/jaw blendshapes + 6 geometric ratios + 64 deltas + 5-frame pre-roll V-VAD (auto-captured 5 silent word clips on `RMX3392`) + manual `Hold Mouth` fallback + `Save Crop` debug dumper.
+**Critical Path:** Step 3 Data Recorder (`vivek-pc/neon` hands-on) → Vivek's recording session on `RMX3392` → `eval_suite.py` real accuracy + 40 vs 25 vocab decision WITH VIVEK → Integration & E2E on `RMX3392` → Tag `v1.0-core-demo`.
+
+### Batch 1 — Active / Queued Now (Zero File Overlap)
+| Track | Worker | Owned Paths (STRICT) | Deliverable |
+|---|---|---|---|
+| **Step 3 Recorder** | `vivek-pc/neon` (Orchestrator, hands-on) | `android/app/.../data/ClipRecordingStore.kt`, `ui/RecorderScreen.kt`, `MainActivity.kt` | Data Recorder UI + local clip saver (`recordings/<user>/<split>/<word>_repNN_<ts>/`) + test on `RMX3392` |
+| **T1 `:core-lm`** | `utkarsh-pc/codex-luna` | `android/core-lm/**` | `IcuNgramLm` (Add-k trigram/bigram/unigram, seeds, online inc + exact Undo dec + tests) |
+| **T2 `:core-gaze`** | `utkarsh-pc/claude` | `android/core-gaze/**` | `GazeSelectorImpl` (5s calib, iris+blendshape+yaw, blink gate, Look Up=Retry, **Centre Re-Arm Rule**, 2-min 0-FP test) |
+| **T3 `:core-vsr` Engine B + Classifier** | `vivek-pc/codex-sol` *(quota resets 20:17!)* | `android/core-vsr/.../ArticulatoryDtwMatcher.kt`, `PersonalClassifier.kt`, `OovRejectionGate.kt` + tests | Sakoe-Chiba DTW (30×128), 60/40 Prototype+kNN (768-D), A+B Z-score fusion, OOV gate + tests |
+| **T4 `:core-vsr` Engine A ONNX** | `vivek-pc/codex-terra` *(quota resets 20:17!)* | `android/core-vsr/.../OnnxVisualEncoder.kt` + `OnnxVisualPreprocessorTest.kt` | 29-frame resampler + 96→88 crop + `(x/255-0.421)/0.165` + ONNX Runtime wrapper (`768-D`) + tests |
+| **T5 `:core-vsr` Room DB + Undo** | `vivek-pc/codex-luna` *(quota resets 20:17!)* | `android/core-vsr/.../db/**`, `PersonalizationRepository.kt` + tests | Full Room DAO + Room/InMemory repository + exact 1-step Undo + `LearningMeterStats` + tests |
+| **T6 Word Mode Hero UI Widgets** | `utkarsh-pc/codex-sol` | `android/app/.../ui/components/WordModeWidgets.kt`, `CalibrationOverlay.kt` | Dwell-ring Top-3 cards (Centre=Top-1, re-arm hint), NotSure banner, SentenceBar + gaze Speak chip, Sparkline meter, 5s Calibration overlay |
+| **T7 Real-Clip Eval Suite** | `utkarsh-pc/codex-terra` | `ml-python/eval_suite.py`, `ml-python/test_eval_suite.py` | Evaluates Android-recorded clips on Engine A (INT8/FP32), Engine B (DTW), A+B fusion; Top-1/Top-3, confusion matrix, OOV calibration |
+
+### Batch 2 — Ready Backlog (Queue immediately as Batch 1 merges)
+- **B2-1 (`vivek-pc/codex-sol`):** `WordVsrEngineImpl.kt` + full E2E JVM unit tests (wires T1+T3+T4+T5).
+- **B2-2 (`utkarsh-pc/claude`):** `LazarusViewModel.kt` FSM (wires T2+B2-1+TTS; strict mutual exclusion, Centre Re-Arm, explicit Speak only) + FSM unit tests.
+- **B2-3 (`vivek-pc/codex-terra`):** On-device ONNX benchmark activity/runner for `RMX3392` (`vsr_encoder_int8.onnx` vs `fp32` 20-run timing + cosine parity).
+- **B2-4 (`vivek-pc/codex-luna`):** Emergency Menu gaze dwell support + E2E smoke test script `android/scripts/smoke_e2e_core.py`.
+- **B2-5 (`utkarsh-pc/codex-sol`):** Final Hero UI wiring (`WordModeScreen.kt` + `EmergencyMenuScreen.kt`) & UI verification on `RMX5108`.
+- **B2-6 (`utkarsh-pc/codex-luna`):** Python-vs-Android mouth crop parity checker (`ml-python/check_android_parity.py`).
 
 ---
 
-## 5. Measured Numbers (Real Phone: `RMX3392`, Android 14)
+## 3. Canonical Contracts & Shared Formats (Single Source of Truth)
+
+- **`:core-contracts` (Orchestrator-owned ONLY):** `VisionContracts.kt`, `GazeContracts.kt` (with `centerSettleGraceMs = 900L`, `centerArmed`), `VsrContracts.kt` (`768-D`, `T = 29`), `StateContracts.kt` (approved).
+- **Recording Directory Format (`/sdcard/Android/data/com.lazarus.app/files/recordings/<userId>/<split>/<wordId>_rep<NN>_<ts>/`):**
+  - `meta.json`: `clip_id, user_id, split, word_id, rep, frame_count, roi_size (96), articulatory_dim (128), start_ms, end_ms, peak_motion_energy, eye_to_mouth_scale_ratio (0.78)`
+  - `crops96.bin`: `N * 96 * 96` uint8 bytes (upright, un-mirrored, BT.601 grayscale)
+  - `art128.bin`: `N * 128` little-endian float32 (L2-normalized per frame)
+  - `mid_96x96.png`: midpoint crop PNG for visual inspection.
+- **Locked Decisions:** Emergency single tap/dwell speaks immediately; red SOS bar opens Emergency menu; Word Mode NEVER auto-speaks (only explicit Speak tap or gaze Speak chip when sentence non-empty); Top-1 Centre / Top-2 Left / Top-3 Right; Look Up = Retry; Centre Re-Arm Rule mandatory.
+
+---
+
+## 4. Stack & Versions (Phone-Proven on `RMX3392`)
+
+Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.0)` · `minSdk 28` · Compose BOM `2026.02.01` · CameraX `1.6.2` · MediaPipe `tasks-vision:1.2.0` (`noCompress += "task"`) · ONNX Runtime Android `1.32.0` (`arm64-v8a`, `noCompress += "onnx"`) · Room `2.8.5` + KSP `2.3.15` · OkHttp `4.12.0` · Kotlinx Serialization `1.8.1`.
+
+---
+
+## 5. Real Measured Numbers (`RMX3392`, Android 14)
 
 | Metric | Measured Value | Scope / Condition |
 |---|---|---|
 | Cold launch `WaitTime` (Step 1 / Step 2) | `1,609 ms` / `1,496 ms` | `adb shell am start -W`, `RMX3392` |
 | Built-sentence Android TTS (`"I need water"`) | `145 ms` to `onStart`, 0 errors | `en-IN-language` on `RMX3392` |
-| Offline Emergency WAV playback (EN/HI/KN) | `0` errors across EN/HI/KN `P02` | Bundled Piper/MMS WAVs via `AudioTrack` |
-| MediaPipe FaceLandmarker throughput (GPU) | **`24.9 fps`** (out of `24.9` cam fps) | `RMX3392` live front camera, `480×640` upright |
-| MediaPipe FaceLandmarker latency (GPU) | **median `22–27 ms`, p90 `34–35 ms`** | `RMX3392` sustained across 5×5s windows (beats `<33 ms` target!) |
+| Offline Emergency WAV playback (EN/HI/KN) | `0` errors across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
+| MediaPipe FaceLandmarker GPU throughput | **`24.9 fps`** (out of `24.9` cam fps) | `RMX3392` live front cam, `480×640` upright |
+| MediaPipe FaceLandmarker GPU latency | **median `22–27 ms`, p90 `34–35 ms`** | `RMX3392` across 5×5s windows |
+| V-VAD silent capture & crop check | 5 auto-clips + 11 crops pulled: upright, un-mirrored | Widened scale ratio `0.55 -> 0.78` (re-check in Step 3) |
+| Real VSR Top-1/Top-3 accuracy & ONNX phone ms | *Untested yet* | Measured after Step 3 recording session + Step 5 ONNX |
+| Real Gaze 30-pick & 2-min FP test | *Untested yet* | Measured in Step 6 on `RMX3392` |
 
 ---
 
-## 6. Open Problems / Risks
+## 6. Open Problems / Notes
 
-1. **Mouth scale tweak verification:** Updated `EYE_TO_MOUTH_SCALE_RATIO` from `0.55` to `0.78` based on visual crop inspection; will verify the wider margin in Step 3 Data Recorder clips.
-2. **Offline Kannada arbitrary sentences:** Emergency Kannada phrases use bundled MMS WAVs; arbitrary built Kannada sentences in Word Mode still require the phone's `kn-IN` Google Speech offline pack if desired.
-3. **VSR accuracy & ONNX latency:** Not yet measured on real recorded clips (coming in Steps 3–5).
+1. `utkarsh-pc/neon` is not registered in `swarm/config/machines/utkarsh-pc.json` yet — routed Word Mode UI widgets to `utkarsh-pc/codex-sol` so nothing stalls; can switch/add `utkarsh-pc/neon` once Utkarsh runs `swarm add agy` / setup.
+2. Offline arbitrary Kannada sentences in Word Mode (beyond Emergency WAVs) still need `kn-IN` Google Speech offline pack on `RMX3392` if desired.
+3. No `.task`, `.onnx`, or raw face recordings are ever committed to git (model staging scripts: `android/scripts/download_models.ps1`).
