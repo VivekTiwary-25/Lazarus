@@ -3,6 +3,8 @@ package com.lazarus.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -20,7 +22,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.VsrEngineMode
@@ -52,6 +57,18 @@ private fun VsrEngineMode.label(): String = when (this) {
     VsrEngineMode.PRETRAINED_ONLY -> "Engine A"
 }
 
+internal fun engineModeChipLabel(mode: VsrEngineMode, pretrainedAvailable: Boolean): String =
+    if (mode == VsrEngineMode.PRETRAINED_ONLY && !pretrainedAvailable) "Engine A (N/A)" else mode.label()
+
+internal fun benchmarkDisplayText(isBenchmarking: Boolean, lastBenchmarkSummary: String?): String =
+    if (isBenchmarking) "Running ONNX benchmark…" else lastBenchmarkSummary ?: "Not run yet"
+
+internal fun enrollButtonLabel(isEnrolling: Boolean): String =
+    if (isEnrolling) "Enrolling…" else "Enroll Recorded Train Clips"
+
+internal fun benchmarkButtonLabel(isBenchmarking: Boolean): String =
+    if (isBenchmarking) "Running Benchmark…" else "Run ONNX Benchmark (20×)"
+
 private fun latencyText(latencyMs: Long?): String = latencyMs?.let { "$it ms" } ?: "—"
 
 fun formatDiagnosticsReport(state: DemoDiagnosticsUiState): String = buildString {
@@ -67,7 +84,7 @@ fun formatDiagnosticsReport(state: DemoDiagnosticsUiState): String = buildString
     append("Benchmark: ${state.lastBenchmarkSummary ?: "Not run yet"}")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DemoDiagnosticsSheet(
     state: DemoDiagnosticsUiState,
@@ -81,12 +98,18 @@ fun DemoDiagnosticsSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LazarusColors.Surface) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Demo diagnostics", style = MaterialTheme.typography.titleLarge, color = LazarusColors.Navy)
             Text("Engine mode", style = MaterialTheme.typography.titleSmall, color = LazarusColors.Navy)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 listOf(
                     VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY,
                     VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY,
@@ -96,29 +119,53 @@ fun DemoDiagnosticsSheet(
                         selected = state.engineMode == mode,
                         onClick = { onEngineModeSelected(mode) },
                         enabled = mode != VsrEngineMode.PRETRAINED_ONLY || state.pretrainedAvailable,
-                        label = { Text(if (mode == VsrEngineMode.PRETRAINED_ONLY && !state.pretrainedAvailable) "Engine A\nUnavailable" else mode.label()) },
+                        label = {
+                            Text(
+                                text = engineModeChipLabel(mode, state.pretrainedAvailable),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
                     )
                 }
             }
             Text("Vocabulary preset", style = MaterialTheme.typography.titleSmall, color = LazarusColors.Navy)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 VocabPreset.entries.forEach { preset ->
-                    FilterChip(selected = state.vocabPreset == preset, onClick = { onVocabPresetSelected(preset) }, label = { Text(preset.label) })
+                    FilterChip(
+                        selected = state.vocabPreset == preset,
+                        onClick = { onVocabPresetSelected(preset) },
+                        label = { Text(preset.label, maxLines = 1) },
+                    )
                 }
             }
             Button(
                 onClick = onEnroll,
                 enabled = !state.isEnrolling,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Enroll recorded training clips" },
                 colors = ButtonDefaults.buttonColors(containerColor = LazarusColors.Teal, contentColor = LazarusColors.Navy),
-            ) { Text("Enroll Recorded Train Clips") }
+            ) { Text(enrollButtonLabel(state.isEnrolling)) }
             state.enrollProgressText?.let { Text(it, color = LazarusColors.MutedText) }
-            OutlinedButton(onClick = onBenchmark, enabled = !state.isBenchmarking, modifier = Modifier.fillMaxWidth()) {
-                Text("Run ONNX Benchmark (20×)")
+            OutlinedButton(
+                onClick = onBenchmark,
+                enabled = !state.isBenchmarking,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Run ONNX benchmark" },
+            ) {
+                Text(benchmarkButtonLabel(state.isBenchmarking))
             }
-            Text(state.lastBenchmarkSummary ?: "Not run yet", fontFamily = FontFamily.Monospace, color = LazarusColors.Navy)
-            OutlinedButton(onClick = onRecalibrateGaze, modifier = Modifier.fillMaxWidth()) { Text("Recalibrate Gaze (5s)") }
-            OutlinedButton(onClick = onClearSentence, modifier = Modifier.fillMaxWidth()) { Text("Clear Sentence") }
+            Text(
+                text = benchmarkDisplayText(state.isBenchmarking, state.lastBenchmarkSummary),
+                fontFamily = FontFamily.Monospace,
+                color = LazarusColors.Navy,
+            )
+            OutlinedButton(
+                onClick = onRecalibrateGaze,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Recalibrate gaze" },
+            ) { Text("Recalibrate Gaze (5s)") }
+            OutlinedButton(
+                onClick = onClearSentence,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Clear sentence" },
+            ) { Text("Clear Sentence") }
             Text("Session status", style = MaterialTheme.typography.titleSmall, color = LazarusColors.Navy)
             DiagnosticsStatus("Enrolled words / clips: ${state.enrolledWordsCount} / ${state.enrolledClipsCount}")
             DiagnosticsStatus("Confirmed picks: ${state.confirmedPicksCount}")

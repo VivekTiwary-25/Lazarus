@@ -6,8 +6,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +39,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +56,12 @@ import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.GazeUiState
 import com.lazarus.contracts.GazeZone
 import com.lazarus.contracts.SupportedLocale
+
+internal fun emergencyGazeSlotContentDescription(slotLabel: String, phraseText: String): String =
+    "$slotLabel gaze slot: $phraseText"
+
+internal fun emergencyGazeNextPageContentDescription(pageIndex: Int, totalPages: Int): String =
+    "Next emergency gaze page, page ${pageIndex + 1} of $totalPages"
 
 @Composable
 fun EmergencyMenuScreen(
@@ -72,7 +86,7 @@ fun EmergencyMenuScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -80,11 +94,15 @@ fun EmergencyMenuScreen(
                     color = LazarusColors.Navy,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Tap any card to speak aloud offline",
                     color = LazarusColors.MutedText,
                     fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             LocaleSelectorPill(selected = locale, onSelect = onLocaleSelected)
@@ -146,23 +164,30 @@ private fun HandsFreeGazeBar(
             GazePill(
                 label = "Look ↑ Next (${pageIndex + 1}/$totalPages)",
                 progress = if (gazeState?.activeZone == GazeZone.UP_RETRY) gazeState.dwellProgress else 0f,
+                contentDesc = emergencyGazeNextPageContentDescription(pageIndex, totalPages),
                 onClick = onNextPage,
             )
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             val zones = listOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT)
             val labels = listOf("← Left", "• Centre", "Right →")
+            val slotNames = listOf("Left", "Centre", "Right")
             phrases.forEachIndexed { index, phrase ->
                 val active = gazeState?.activeZone == zones[index]
+                val phraseText = phrase.textFor(locale)
                 GazePill(
                     label = labels[index],
-                    detail = phrase.textFor(locale),
+                    detail = phraseText,
                     cue = if (active && zones[index] == GazeZone.CENTER && gazeState?.centerArmed == false) {
                         "Hold/glance to arm"
                     } else null,
                     progress = if (active) gazeState?.dwellProgress ?: 0f else 0f,
+                    contentDesc = emergencyGazeSlotContentDescription(slotNames[index], phraseText),
                     onClick = { onPhraseConfirmed(phrase) },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
         }
@@ -173,31 +198,47 @@ private fun HandsFreeGazeBar(
 private fun GazePill(
     label: String,
     progress: Float,
+    contentDesc: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     detail: String? = null,
     cue: String? = null,
 ) {
+    val boundedProgress = progress.coerceIn(0f, 1f)
     val shape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
             .clip(shape)
             .background(LazarusColors.SoftMint)
             .border(1.dp, LazarusColors.MintBorder, shape)
-            .clickable(onClick = onClick),
+            .semantics {
+                contentDescription = contentDesc
+                role = Role.Button
+                if (boundedProgress > 0f) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
+                }
+            }
+            .clickable(role = Role.Button, onClick = onClick),
     ) {
         Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-            Text(label, color = LazarusColors.TealDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(
+                text = label,
+                color = LazarusColors.TealDeep,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             if (detail != null) {
                 Text(detail, color = LazarusColors.Navy, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (cue != null) {
-                Text(cue, color = LazarusColors.MutedText, fontSize = 10.sp, maxLines = 2)
+                Text(cue, color = LazarusColors.MutedText, fontSize = 10.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         Box(
             Modifier.align(Alignment.BottomStart)
-                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .fillMaxWidth(boundedProgress)
                 .height(3.dp)
                 .background(LazarusColors.Teal),
         )
@@ -270,14 +311,18 @@ private fun OfflineVoiceDiagnosticStrip(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(LazarusColors.Navy)
-                        .clickable(onClick = onStopSpeaking)
+                        .semantics {
+                            contentDescription = "Stop speaking"
+                            role = Role.Button
+                        }
+                        .clickable(role = Role.Button, onClick = onStopSpeaking)
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Stop,
-                        contentDescription = "Stop speaking",
+                        contentDescription = null,
                         tint = Color.White,
                         modifier = Modifier.size(14.dp),
                     )
@@ -344,7 +389,7 @@ private fun EmergencyPhraseCard(
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .border(if (isCurrentlySpoken) 2.dp else 1.dp, border, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(14.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {

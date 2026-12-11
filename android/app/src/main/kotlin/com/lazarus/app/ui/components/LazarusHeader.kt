@@ -25,12 +25,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.LazarusMode
 import com.lazarus.contracts.SupportedLocale
+
+internal fun localeAccessibilityLabel(locale: SupportedLocale): String = when (locale) {
+    SupportedLocale.EN_IN -> "English (EN)"
+    SupportedLocale.HI_IN -> "Hindi (हिंदी)"
+    SupportedLocale.KN_IN -> "Kannada (ಕನ್ನಡ)"
+}
 
 @Composable
 fun LazarusTopBar(
@@ -41,9 +53,12 @@ fun LazarusTopBar(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 modifier = Modifier
                     .size(40.dp)
@@ -64,6 +79,9 @@ fun LazarusTopBar(
                 color = LazarusColors.Navy,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -73,9 +91,9 @@ fun LazarusTopBar(
                     .clip(CircleShape)
                     .background(LazarusColors.SoftMint)
                     .border(1.dp, LazarusColors.MintBorder, CircleShape)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.WifiOff,
@@ -88,20 +106,28 @@ fun LazarusTopBar(
                     color = LazarusColors.TealDeep,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (onOpenDiagnostics != null) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(44.dp)
                         .clip(CircleShape)
                         .background(LazarusColors.SoftMint)
-                        .clickable(onClick = onOpenDiagnostics),
+                        .border(1.dp, LazarusColors.MintBorder, CircleShape)
+                        .semantics {
+                            contentDescription = "Open diagnostics"
+                            role = Role.Button
+                        }
+                        .clickable(role = Role.Button, onClick = onOpenDiagnostics),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Tune,
-                        contentDescription = "Open diagnostics",
+                        contentDescription = null,
                         tint = LazarusColors.TealDeep,
                         modifier = Modifier.size(20.dp),
                     )
@@ -158,7 +184,11 @@ private fun ModePill(
             .height(36.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(if (selected) LazarusColors.CardWhite else Color.Transparent)
-            .clickable(onClick = onClick),
+            .semantics {
+                this.selected = selected
+                role = Role.Tab
+            }
+            .clickable(role = Role.Tab, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -166,6 +196,9 @@ private fun ModePill(
             color = if (selected) LazarusColors.Navy else LazarusColors.MutedText,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -185,15 +218,28 @@ fun LocaleSelectorPill(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        LocaleChip("EN", selected == SupportedLocale.EN_IN) { onSelect(SupportedLocale.EN_IN) }
-        LocaleChip("हिंदी", selected == SupportedLocale.HI_IN) { onSelect(SupportedLocale.HI_IN) }
-        LocaleChip("ಕನ್ನಡ", selected == SupportedLocale.KN_IN) { onSelect(SupportedLocale.KN_IN) }
+        LocaleChip(
+            label = "EN",
+            accessibilityLabel = localeAccessibilityLabel(SupportedLocale.EN_IN),
+            selected = selected == SupportedLocale.EN_IN,
+        ) { onSelect(SupportedLocale.EN_IN) }
+        LocaleChip(
+            label = "हिंदी",
+            accessibilityLabel = localeAccessibilityLabel(SupportedLocale.HI_IN),
+            selected = selected == SupportedLocale.HI_IN,
+        ) { onSelect(SupportedLocale.HI_IN) }
+        LocaleChip(
+            label = "ಕನ್ನಡ",
+            accessibilityLabel = localeAccessibilityLabel(SupportedLocale.KN_IN),
+            selected = selected == SupportedLocale.KN_IN,
+        ) { onSelect(SupportedLocale.KN_IN) }
     }
 }
 
 @Composable
 private fun LocaleChip(
     label: String,
+    accessibilityLabel: String,
     selected: Boolean,
     onClick: () -> Unit,
 ) {
@@ -201,8 +247,13 @@ private fun LocaleChip(
         modifier = Modifier
             .clip(CircleShape)
             .background(if (selected) LazarusColors.Navy else Color.Transparent)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
+            .semantics {
+                contentDescription = accessibilityLabel
+                this.selected = selected
+                role = Role.Tab
+            }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -210,6 +261,8 @@ private fun LocaleChip(
             color = if (selected) Color.White else LazarusColors.MutedText,
             fontSize = 12.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
