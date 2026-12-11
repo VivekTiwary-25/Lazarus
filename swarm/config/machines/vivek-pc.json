@@ -12,7 +12,8 @@
       "kinds": [
         "routine"
       ],
-      "enabled": true
+      "enabled": true,
+      "tool": "codex"
     },
     {
       "name": "codex-sol",
@@ -24,7 +25,8 @@
       "kinds": [
         "hard"
       ],
-      "enabled": true
+      "enabled": true,
+      "tool": "codex"
     },
     {
       "name": "codex-terra",
@@ -36,7 +38,21 @@
       "kinds": [
         "hard"
       ],
-      "enabled": true
+      "enabled": true,
+      "tool": "codex"
+    },
+    {
+      "name": "neon",
+      "harness": "agy",
+      "model": "agy/gemini-4-neon-high",
+      "profile": null,
+      "usage_provider": "agy",
+      "usage_match": "Gemini",
+      "kinds": [
+        "hard"
+      ],
+      "enabled": true,
+      "tool": "agy"
     }
   ],
   "boss_capable": [
