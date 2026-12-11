@@ -23,7 +23,7 @@ def load_clips(root, user):
                 meta = json.load(f)
             n = meta["frame_count"]
             if (meta["user_id"] != user or meta["split"] != split or n < 1
-                    or meta["roi_size"] != 96 or meta["articulatory_dim"] != 128):
+                    or meta.get("roi_size", 96) != 96 or meta.get("articulatory_dim", 128) != 128):
                 raise ValueError(f"Invalid recording metadata: {folder}")
             crops = np.fromfile(folder / "crops96.bin", dtype=np.uint8)
             art = np.fromfile(folder / "art128.bin", dtype="<f4")

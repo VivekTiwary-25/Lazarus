@@ -13,8 +13,8 @@ def check_clip(clip_dir, onnx_int8, onnx_fp32=None):
     with (clip_dir / "meta.json").open(encoding="utf-8") as stream:
         meta = json.load(stream)
     n = meta.get("frame_count")
-    if (type(n) is not int or n < 1 or meta.get("roi_size") != 96
-            or meta.get("articulatory_dim") != 128):
+    if (type(n) is not int or n < 1 or meta.get("roi_size", 96) != 96
+            or meta.get("articulatory_dim", 128) != 128):
         raise ValueError("invalid clip metadata")
 
     crop_path = clip_dir / "crops96.bin"

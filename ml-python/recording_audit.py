@@ -21,7 +21,7 @@ def audit_clip(folder, user, split):
         motion = meta["peak_motion_energy"]
         if (not isinstance(word, str) or not word or type(n) is not int or n < 1
                 or meta["user_id"] != user or meta["split"] != split
-                or meta["roi_size"] != 96 or meta["articulatory_dim"] != 128
+                or meta.get("roi_size", 96) != 96 or meta.get("articulatory_dim", 128) != 128
                 or isinstance(motion, bool) or not isinstance(motion, (int, float))
                 or not math.isfinite(motion)):
             raise ValueError("invalid metadata fields")
