@@ -1,0 +1,194 @@
+package com.lazarus.app.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.lazarus.app.ui.theme.LazarusColors
+import com.lazarus.contracts.LazarusMode
+import com.lazarus.contracts.SupportedLocale
+
+@Composable
+fun LazarusTopBar(
+    usbConnected: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(LazarusColors.Navy),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.GraphicEq,
+                    contentDescription = "Lazarus",
+                    tint = LazarusColors.Teal,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Lazarus",
+                color = LazarusColors.Navy,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .clip(CircleShape)
+                .background(LazarusColors.SoftMint)
+                .border(1.dp, LazarusColors.MintBorder, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.WifiOff,
+                contentDescription = null,
+                tint = LazarusColors.TealDeep,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = if (usbConnected) "USB Connected" else "Offline",
+                color = LazarusColors.TealDeep,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+fun ModeTabRow(
+    activeMode: LazarusMode,
+    onSelectMode: (LazarusMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFFE8EEF5))
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        ModePill(
+            label = "Emergency",
+            selected = activeMode == LazarusMode.EMERGENCY_MENU,
+            onClick = { onSelectMode(LazarusMode.EMERGENCY_MENU) },
+            modifier = Modifier.weight(1f),
+        )
+        ModePill(
+            label = "Word Mode",
+            selected = activeMode == LazarusMode.WORD_MODE,
+            onClick = { onSelectMode(LazarusMode.WORD_MODE) },
+            modifier = Modifier.weight(1f),
+        )
+        ModePill(
+            label = "Recorder",
+            selected = activeMode == LazarusMode.RECORDER_MODE,
+            onClick = { onSelectMode(LazarusMode.RECORDER_MODE) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun ModePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) LazarusColors.CardWhite else Color.Transparent)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) LazarusColors.Navy else LazarusColors.MutedText,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+fun LocaleSelectorPill(
+    selected: SupportedLocale,
+    onSelect: (SupportedLocale) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(LazarusColors.CardWhite)
+            .border(1.dp, LazarusColors.Border, CircleShape)
+            .padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        LocaleChip("EN", selected == SupportedLocale.EN_IN) { onSelect(SupportedLocale.EN_IN) }
+        LocaleChip("हिंदी", selected == SupportedLocale.HI_IN) { onSelect(SupportedLocale.HI_IN) }
+        LocaleChip("ಕನ್ನಡ", selected == SupportedLocale.KN_IN) { onSelect(SupportedLocale.KN_IN) }
+    }
+}
+
+@Composable
+private fun LocaleChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) LazarusColors.Navy else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color.White else LazarusColors.MutedText,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        )
+    }
+}
