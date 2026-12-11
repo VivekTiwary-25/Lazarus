@@ -25,6 +25,9 @@ interface LazarusDao {
     @Query("DELETE FROM user_exemplars WHERE userId = :userId AND wordId = :wordId AND isSeed = 1")
     suspend fun deleteSeedExemplarsForWord(userId: String, wordId: String)
 
+    @Query("DELETE FROM user_exemplars WHERE userId = :userId AND isSeed = 1")
+    suspend fun deleteAllSeedExemplarsForUser(userId: String)
+
     @Query("DELETE FROM user_exemplars WHERE userId = :userId")
     suspend fun deleteAllExemplarsForUser(userId: String)
 

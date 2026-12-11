@@ -69,6 +69,27 @@ class PersonalizationRepositoryTest {
     }
 
     @Test
+    fun clearSeedsPreservesLearningAndOtherUsers() = runTest {
+        val repository = InMemoryPersonalizationRepository()
+        val art = FloatArray(30 * 128)
+        repository.insertSeedExemplar("user", "water", null, art, 1L)
+        repository.insertSeedExemplar("user", "help", null, art, 2L)
+        val (txId, learnedId) = repository.recordConfirmation("user", "water", listOf("need"), null, art, true, 3L)
+        val otherSeed = repository.insertSeedExemplar("other", "water", null, art, 4L)
+        val (_, otherLearned) = repository.recordConfirmation("other", "help", emptyList(), null, art, false, 5L)
+        val stats = repository.getLearningStats("user")
+        val otherStats = repository.getLearningStats("other")
+
+        repeat(2) { repository.clearSeedExemplars("user") }
+
+        assertEquals(listOf(learnedId), repository.loadExemplars("user").map { it.id })
+        assertEquals(listOf(otherSeed, otherLearned), repository.loadExemplars("other").map { it.id })
+        assertEquals(stats, repository.getLearningStats("user"))
+        assertEquals(otherStats, repository.getLearningStats("other"))
+        assertEquals(txId, repository.popLastConfirmation("user")?.undoneTxId)
+    }
+
+    @Test
     fun ngramUpsertsReplaceCountsAndRemoveZeroOrNegativeCounts() = runTest {
         val repository = InMemoryPersonalizationRepository()
         repository.upsertNgramCounts(

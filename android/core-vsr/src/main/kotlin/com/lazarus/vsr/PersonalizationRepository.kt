@@ -53,6 +53,7 @@ interface PersonalizationRepository {
     suspend fun saveProfile(userId: String, displayName: String, calibrationJson: String, preferredLocale: String)
     suspend fun loadProfile(userId: String): UserProfileEntity?
     suspend fun loadExemplars(userId: String): List<PersistedExemplar>
+    suspend fun clearSeedExemplars(userId: String)
     suspend fun insertSeedExemplar(
         userId: String,
         wordId: String,
@@ -92,6 +93,8 @@ class RoomPersonalizationRepository(private val db: LazarusDatabase) : Personali
 
     override suspend fun loadExemplars(userId: String): List<PersistedExemplar> =
         dao.getExemplarsForUser(userId).map(UserExemplarEntity::toPersisted)
+
+    override suspend fun clearSeedExemplars(userId: String) = dao.deleteAllSeedExemplarsForUser(userId)
 
     override suspend fun insertSeedExemplar(
         userId: String,
@@ -197,6 +200,12 @@ class InMemoryPersonalizationRepository : PersonalizationRepository {
             .sortedWith(compareBy<UserExemplarEntity> { it.createdAtMs }.thenBy { it.id })
             .map(UserExemplarEntity::toPersisted)
             .toList()
+    }
+
+    override suspend fun clearSeedExemplars(userId: String) {
+        mutex.withLock {
+            exemplars.values.removeAll { it.userId == userId && it.isSeed }
+        }
     }
 
     override suspend fun insertSeedExemplar(

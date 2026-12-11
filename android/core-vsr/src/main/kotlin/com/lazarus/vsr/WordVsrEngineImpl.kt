@@ -29,16 +29,7 @@ class WordVsrEngineImpl(
     override suspend fun initialize(mode: VsrEngineMode, activeVocabIds: List<String>) {
         this.mode = mode
         activeVocab = activeVocabIds.toList()
-        classifier.loadAll(repository.loadExemplars(defaultUserId).map { exemplar ->
-            StoredExemplar(
-                id = exemplar.id,
-                wordId = exemplar.wordId,
-                isSeed = exemplar.isSeed,
-                embedding768 = exemplar.embedding768,
-                articulatory30x128 = exemplar.articulatory30x128,
-                createdAtMs = exemplar.createdAtMs,
-            )
-        })
+        reloadExemplars(defaultUserId)
         lm.restoreCounts(repository.loadNgramCounts(defaultUserId).map { count ->
             NgramTransitionCount(count.contextKey, count.nextWordId, count.count)
         })
@@ -69,9 +60,29 @@ class WordVsrEngineImpl(
         return classifier.enrolledCounts()[wordId] ?: 0
     }
 
+    suspend fun clearSeedExemplars(userId: String = defaultUserId) {
+        repository.clearSeedExemplars(userId)
+        reloadExemplars(userId)
+    }
+
+    private suspend fun reloadExemplars(userId: String) {
+        classifier.loadAll(repository.loadExemplars(userId).map { exemplar ->
+            StoredExemplar(
+                id = exemplar.id,
+                wordId = exemplar.wordId,
+                isSeed = exemplar.isSeed,
+                embedding768 = exemplar.embedding768,
+                articulatory30x128 = exemplar.articulatory30x128,
+                createdAtMs = exemplar.createdAtMs,
+            )
+        })
+    }
+
     fun enrolledWordCounts(): Map<String, Int> = classifier.enrolledCounts()
 
     fun isPretrainedAvailable(): Boolean = visualEncoder?.isAvailable == true
+
+    fun pretrainedModelLabel(): String = visualEncoder?.modelLabel ?: "unavailable"
 
     fun close() {
         visualEncoder?.close()
