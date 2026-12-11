@@ -30,7 +30,7 @@ object RecordedClipEnroller {
     val CORE_25_WORD_IDS: List<String> = listOf(
         "i", "need", "want", "please", "yes", "no", "help", "pain", "water", "nurse",
         "doctor", "family", "medicine", "blanket", "cold", "hot", "breath", "cough",
-        "dizzy", "tired", "toilet", "pillow", "more", "stop", "thank",
+        "tired", "toilet", "pillow", "more", "stop", "sleep", "head",
     )
 
     private val json = Json { ignoreUnknownKeys = true }

@@ -6,11 +6,11 @@ import kotlin.math.exp
 data class OovThresholds(
     val minFrames: Int = 8,
     val minMotionEnergy: Float = 0.04f,
-    val tauSimEngineB: Float = 0.48f,
-    val tauSimEngineA: Float = 0.42f,
-    val tauSimHybrid: Float = 0.42f,
-    val tauMinMargin: Float = 0.012f,
-    val tauTop3SoftmaxMass: Float = 0.22f,
+    val tauSimEngineB: Float = 0.990f,
+    val tauSimEngineA: Float = 0.840f,
+    val tauSimHybrid: Float = 0.868f,
+    val tauMinMargin: Float = 0.002f,
+    val tauTop3SoftmaxMass: Float = 0.08f,
     val softmaxTemperature: Float = 0.12f,
 ) {
     init {

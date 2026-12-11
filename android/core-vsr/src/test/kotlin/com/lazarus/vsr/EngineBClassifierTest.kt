@@ -167,12 +167,12 @@ class EngineBClassifierTest {
         ))
         val result = classifier.score(hybrid, listOf("a", "b", "c"), embedding(1f, 0f), art(0), emptyMap())
         val z = sqrt(1.5f)
-        assertEquals(0.65f * z - 0.35f * z, candidate(result, "a").score, 1e-6f)
-        assertEquals(0.35f * z, candidate(result, "b").score, 1e-6f)
-        assertEquals(-0.65f * z, candidate(result, "c").score, 1e-6f)
-        assertEquals(0.65f, candidate(result, "a").visualSimilarity, 1e-6f)
-        assertEquals(0.35f, candidate(result, "b").visualSimilarity, 1e-6f)
-        val expectedRaw = listOf(0.65f, 0.35f, -0.475f)
+        assertEquals(0.80f * z - 0.20f * z, candidate(result, "a").score, 1e-6f)
+        assertEquals(0.20f * z, candidate(result, "b").score, 1e-6f)
+        assertEquals(-0.80f * z, candidate(result, "c").score, 1e-6f)
+        assertEquals(0.80f, candidate(result, "a").visualSimilarity, 1e-6f)
+        assertEquals(0.20f, candidate(result, "b").visualSimilarity, 1e-6f)
+        val expectedRaw = listOf(0.80f, 0.20f, -0.70f)
         for (i in expectedRaw.indices) assertEquals(expectedRaw[i], result.sortedRawVisualSims[i], 1e-6f)
     }
 
@@ -292,33 +292,48 @@ class EngineBClassifierTest {
     }
 
     @Test
+    fun calibratedDefaultsMatchMeasuredVivekClipValues() {
+        val t = OovThresholds()
+        assertEquals(8, t.minFrames)
+        assertEquals(0.04f, t.minMotionEnergy, 0f)
+        assertEquals(0.990f, t.tauSimEngineB, 0f)
+        assertEquals(0.840f, t.tauSimEngineA, 0f)
+        assertEquals(0.868f, t.tauSimHybrid, 0f)
+        assertEquals(0.002f, t.tauMinMargin, 0f)
+        assertEquals(0.08f, t.tauTop3SoftmaxMass, 0f)
+        assertEquals(0.12f, t.softmaxTemperature, 0f)
+        // Real in-vocab minimum top-3 mass (0.097 for 40 words) must not be rejected by the default gate.
+        assertTrue(t.tauTop3SoftmaxMass < 0.097f)
+    }
+
+    @Test
     fun oovRejectsDurationMotionSimilarityMarginAndDiffuseTopThree() {
         val gate = OovRejectionGate()
         assertEquals("TOO_SHORT", gate.evaluate(7, 1f, rules, listOf(1f, 0.4f, 0.1f)))
         assertEquals("LOW_MOTION", gate.evaluate(8, 0.039f, rules, listOf(1f, 0.4f, 0.1f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.47f, 0.3f, 0.1f)))
-        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.8f, 0.795f, 0.1f)))
-        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.8f) + List(99) { 0.78f }))
-        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.9f, 0.5f, 0.1f) + List(97) { -0.5f }))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.98f, 0.3f, 0.1f)))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.994f, 0.1f)))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f) + List(99) { 0.99f }))
+        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.995f, 0.5f, 0.1f) + List(97) { -0.5f }))
     }
 
     @Test
     fun oovEmptyAndSmallVocabulariesSkipOnlyRelativeGates() {
         val gate = OovRejectionGate()
         assertEquals("NO_ENROLLED_WORDS", gate.evaluate(0, 0f, rules, emptyList()))
-        for (sims in listOf(listOf(0.8f), listOf(0.8f, 0.8f))) {
+        for (sims in listOf(listOf(0.995f), listOf(0.995f, 0.995f))) {
             assertNull(gate.evaluate(8, 0.04f, rules, sims))
             assertEquals("TOO_SHORT", gate.evaluate(7, 1f, rules, sims))
             assertEquals("LOW_MOTION", gate.evaluate(8, 0f, rules, sims))
             assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, sims.map { 0.4f }))
         }
-        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.8f, 0.8f, 0.8f)))
-        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.48f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.45f)))
-        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.42f)))
-        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.42f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, pretrained, listOf(0.41f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, hybrid, listOf(0.41f)))
+        assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.995f, 0.995f)))
+        assertNull(gate.evaluate(8, 0.04f, rules, listOf(0.990f)))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.98f)))
+        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.840f)))
+        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.868f)))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, pretrained, listOf(0.83f)))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, hybrid, listOf(0.86f)))
     }
 
     @Test
