@@ -69,6 +69,7 @@ class OnnxVisualEncoder(
     context: Context,
     preferredAssetPaths: List<String> = DEFAULT_ASSET_PATHS,
     private val intraOpThreads: Int = 4,
+    private val useXnnpack: Boolean = true,
 ) : VisualEmbeddingExtractor {
     companion object {
         val DEFAULT_ASSET_PATHS = listOf("models/vsr_encoder_int8.onnx", "models/vsr_encoder_fp32.onnx")
@@ -78,6 +79,8 @@ class OnnxVisualEncoder(
     private val lock = Any()
     private var session: OrtSession? = null
     private var environment: OrtEnvironment? = null
+    private var activeExecutionProvider: String = "unavailable"
+    val executionProvider: String get() = activeExecutionProvider
     override val modelLabel: String
     override val isAvailable: Boolean get() = synchronized(lock) { session != null }
 
@@ -97,13 +100,24 @@ class OnnxVisualEncoder(
             try {
                 val modelFile = cacheAsset(context, assetPath)
                 val env = OrtEnvironment.getEnvironment()
+                var provider = "CPU"
                 val created = OrtSession.SessionOptions().use { options ->
                     options.setIntraOpNumThreads(intraOpThreads)
                     options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                    if (useXnnpack) {
+                        try {
+                            options.addXnnpack(mapOf("intra_op_num_threads" to intraOpThreads.toString()))
+                            provider = "XNNPACK"
+                        } catch (e: Throwable) {
+                            Log.w(TAG, "Unable to enable XNNPACK; falling back to CPU EP", e)
+                        }
+                    }
                     env.createSession(modelFile.absolutePath, options)
                 }
                 environment = env
                 session = created
+                activeExecutionProvider = provider
+                Log.i(TAG, "Visual encoder ready model=$modelLabel ep=$executionProvider threads=$intraOpThreads")
             } catch (e: Exception) {
                 Log.w(TAG, "Unable to initialize visual encoder: $assetPath", e)
             }
