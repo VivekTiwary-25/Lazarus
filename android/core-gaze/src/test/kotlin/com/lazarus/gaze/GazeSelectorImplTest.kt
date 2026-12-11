@@ -19,10 +19,10 @@ import java.util.Random
  */
 class GazeSelectorImplTest {
 
-    // Synthetic positions in fused-signal units for DEFAULT_PROFILE (centre 0, L -0.35, R +0.35).
-    private val gLeft = -0.5f
+    // Synthetic phone-scale positions for DEFAULT_PROFILE (centre 0, thresholds L -0.12, R +0.12).
+    private val gLeft = -0.18f
     private val gCenter = 0f
-    private val gRight = 0.5f
+    private val gRight = 0.18f
     private val upLook = 0.8f
 
     /** Frame whose raw fused gaze equals [g] (iris = g, lookRight - lookLeft = g, yaw = 0). */
@@ -71,8 +71,19 @@ class GazeSelectorImplTest {
     @Test
     fun rawFusionFollowsSpecFormula() {
         val f = GazeRawFrame(0L, 0.4f, 0.1f, 0.5f, 0f, 0f, 0f, 10f)
-        val expected = 0.55f * 0.4f + 0.45f * (0.5f - 0.1f) - 0.015f * 10f
+        val expected = 0.55f * 0.4f + 0.45f * (0.5f - 0.1f) - 0.003f * 10f
         assertEquals(expected, GazeSelectorImpl.rawFusedGaze(f), 1e-6f)
+    }
+
+    @Test
+    fun portraitPhoneRightLookSurvivesHeadYaw() {
+        val selector = GazeSelectorImpl()
+        val d = Driver(selector)
+        // RMX3392 eye-only RIGHT signal and yaw: the old yaw term cancelled the eye excursion.
+        val out = d.run(1200) { frame(it, g = 0.174f, yaw = 11.4f) }
+        assertEquals(0.1398f, selector.lastFusedSignal(), 1e-6f)
+        assertTrue(out.all { it.second.activeZone == GazeZone.RIGHT })
+        assertEquals(listOf(GazeZone.RIGHT), d.confirms(out).map { it.second.confirmedZone })
     }
 
     @Test
@@ -326,7 +337,7 @@ class GazeSelectorImplTest {
         val d = Driver(GazeSelectorImpl())
         d.run(200) { frame(it, g = gCenter) }
         // Alternate centre and deadband single frames (boundary jitter, < 100 ms away each time).
-        val out = d.run(1200) { t -> frame(t, g = if ((t / 33) % 3 == 0L) 0.45f else 0.1f) }
+        val out = d.run(1200) { t -> frame(t, g = if ((t / 33) % 3 == 0L) 0.15f else 0.034f) }
         assertTrue(out.none { it.second.confirmedZone != null })
         assertTrue(out.all { !it.second.centerArmed })
     }
@@ -404,12 +415,12 @@ class GazeSelectorImplTest {
     fun hysteresisKeepsLeftJustInsideThreshold() {
         val d = Driver(GazeSelectorImpl())
         d.run(300) { frame(it, g = gLeft) }
-        // -0.32 is inside threshold (-0.35) but within 15% deadband (-0.35 + 0.0525).
-        val out = d.run(300) { frame(it, g = -0.32f) }
+        // -0.11 is inside threshold (-0.12) but within the 20% hysteresis band (to -0.096).
+        val out = d.run(300) { frame(it, g = -0.11f) }
         assertTrue(out.all { it.second.activeZone == GazeZone.LEFT })
-        // Fresh entry at -0.32 is NOT left (it's the deadband).
+        // Fresh entry at -0.11 is NOT left (it's the deadband).
         val d2 = Driver(GazeSelectorImpl())
-        val out2 = d2.run(300) { frame(it, g = -0.32f) }
+        val out2 = d2.run(300) { frame(it, g = -0.11f) }
         assertEquals(GazeZone.NONE, out2.last().second.activeZone)
     }
 
@@ -573,7 +584,7 @@ class GazeSelectorImplTest {
     fun doubleBlinkNeverConfirmsAWord() {
         val d = Driver(GazeSelectorImpl())
         // Eyes in the L/C deadband while double-blinking repeatedly: signal fires, nothing confirms.
-        val out = d.run(3000) { t -> frame(t, g = -0.27f, blink = if ((t / 33) % 8 < 2) 0.9f else 0f) }
+        val out = d.run(3000) { t -> frame(t, g = -0.09f, blink = if ((t / 33) % 8 < 2) 0.9f else 0f) }
         assertTrue(out.count { it.second.doubleBlinkDetected } >= 3)
         assertTrue(d.confirms(out).isEmpty())
     }
@@ -595,7 +606,11 @@ class GazeSelectorImplTest {
      * blinks (100-300 ms within a fixation, with ramped lids and garbage gaze values) and 20 accidental 250 ms
      * glances (to the far left/right edge away from the current card, or up).
      */
-    private fun simulateMidas(seed: Long): SimResult {
+    private fun simulateMidas(
+        seed: Long,
+        noiseSigma: Float = 0.010f,
+        fixationOffset: Float = 0.018f,
+    ): SimResult {
         val n = 3600
         val rnd = Random(seed)
         val ts = LongArray(n) { it * 1000L / 30 }
@@ -603,7 +618,8 @@ class GazeSelectorImplTest {
         val up = FloatArray(n) { 0.08f + 0.04f * rnd.nextGaussian().toFloat() }
         val blink = FloatArray(n) { 0.05f + 0.03f * rnd.nextFloat() }
         val active = BooleanArray(n)
-        val cardPos = floatArrayOf(gLeft + 0.02f, 0f, gRight - 0.02f) // L, C, R
+        val cardPos = floatArrayOf(gLeft + 0.01f, 0f, gRight - 0.01f) // L -0.17, C 0, R +0.17
+        val cardAt = IntArray(n) { 1 } // planned card identity, independent of frame noise
         val fixId = IntArray(n) { -1 } // fixation index per frame (-1 = saccade / inactive)
         var fixCounter = 0
 
@@ -623,18 +639,18 @@ class GazeSelectorImplTest {
                 var next = rnd.nextInt(3)
                 while (next == card) next = rnd.nextInt(3)
                 // One saccade frame in between.
-                g[f] = (cardPos[card] + cardPos[next]) / 2f; active[f] = true; f++
+                g[f] = (cardPos[card] + cardPos[next]) / 2f; cardAt[f] = next; active[f] = true; f++
                 card = next
                 val fixFrames = 5 + rnd.nextInt(9) // 167-433 ms
-                val offset = (rnd.nextFloat() - 0.5f) * 0.1f
+                val offset = (2f * rnd.nextFloat() - 1f) * fixationOffset
                 k = 0
                 fixCounter++
                 while (k < fixFrames && f < segEnd) {
-                    g[f] = cardPos[card] + offset; active[f] = true; fixId[f] = fixCounter; f++; k++
+                    g[f] = cardPos[card] + offset; cardAt[f] = card; active[f] = true; fixId[f] = fixCounter; f++; k++
                 }
             }
         }
-        for (i in 0 until n) g[i] += 0.025f * rnd.nextGaussian().toFloat()
+        for (i in 0 until n) g[i] += noiseSigma * rnd.nextGaussian().toFloat()
 
         // Event slots: 54 slots of ~2.2 s, 34 blinks + 20 glances, shuffled.
         val kinds = (List(34) { 0 } + List(20) { 1 }).toMutableList()
@@ -670,14 +686,15 @@ class GazeSelectorImplTest {
                 blinks++
             } else {
                 val len = 8 // ~250 ms at 30 fps
-                // Glance away: never towards the card being read just before or right after it.
-                fun side(v: Float) = when { v < -0.2f -> -1; v > 0.2f -> 1; else -> 0 }
-                val busy = setOf(side(g[start]), side(g[minOf(n - 1, start + len + 2)]))
+                // Glance away from the planned cards it interrupts and resumes, including saccades.
+                // Noisy midpoint samples cannot reliably identify the next card at phone scale.
+                val busy = (maxOf(0, start - 1)..minOf(n - 1, start + len + 2))
+                    .map { cardAt[it] - 1 }.toSet()
                 val options = listOf(-1, 1, 2).filter { it !in busy }
                 val dir = options[rnd.nextInt(options.size)]
                 for (j in 0 until len) {
                     if (dir == 2) up[start + j] = 0.75f + 0.05f * rnd.nextFloat()
-                    else g[start + j] = dir * 0.75f
+                    else g[start + j] = dir * 0.27f
                 }
                 glances++
             }
@@ -704,15 +721,22 @@ class GazeSelectorImplTest {
 
     @Test
     fun twoMinuteMidasTouchSimulationHasZeroFalsePositives() {
-        for (seed in 1L..10L) {
-            val r = simulateMidas(seed)
-            assertEquals(34, r.blinks)
-            assertEquals(20, r.glances)
-            // Sanity: the simulation really exercised every zone.
-            for (z in listOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT, GazeZone.UP_RETRY)) {
-                assertTrue("seed $seed never visited $z", (r.zoneFrames[z] ?: 0) > 0)
+        // Run every seed in both regimes before asserting, so failures cannot hide later counts.
+        val realistic = (1L..10L).map { simulateMidas(it) }
+        val stress = (1L..10L).map { simulateMidas(it, noiseSigma = 0.025f, fixationOffset = 0.05f) }
+        for ((label, results) in listOf("realistic" to realistic, "high-noise stress" to stress)) {
+            println("Midas $label seeds 1..10 false positives: ${results.map { it.confirmations }}; total=${results.sumOf { it.confirmations }}")
+            results.forEachIndexed { index, r ->
+                assertEquals(34, r.blinks)
+                assertEquals(20, r.glances)
+                // Sanity: both regimes really exercised every zone.
+                for (z in listOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT, GazeZone.UP_RETRY)) {
+                    assertTrue("$label seed ${index + 1} never visited $z", (r.zoneFrames[z] ?: 0) > 0)
+                }
             }
-            assertEquals("false positives for seed $seed:\n${r.firstConfirmTrace}", 0, r.confirmations)
+        }
+        realistic.forEachIndexed { index, r ->
+            assertEquals("false positives for seed ${index + 1}:\n${r.firstConfirmTrace}", 0, r.confirmations)
         }
     }
 
