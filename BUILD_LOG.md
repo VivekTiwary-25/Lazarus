@@ -1,99 +1,103 @@
-# Lazarus Build Log & Swarm Boss Handover (Epoch 8 — Dec 11, 2026 21:20 IST)
+# Lazarus Build Log & 02:30 IST Wake-Up Briefing (Dec 12, 2026)
 
-> **BOSS HANDOVER NOTE (READ FIRST — 5-MINUTE TAKEOVER):**
-> - **Current Swarm Boss:** `vivek-pc/neon` (epoch 8, ~86% Gemini 5h quota remaining, resets `01:49 IST` Dec 12).
-> - **Boss Backup Order:** `vivek-pc/neon → utkarsh-pc/utkarsh-neon → utkarsh-pc/claude → vivek-pc/claude` (last resort boss failover ONLY; never use `vivek-pc/claude` as a worker; never use any Astra model).
-> - **Phones (Authorized & Online):**
->   - **Vivek's Demo Phone (CONNECTED & AUTHORIZED):** Realme 9 Pro+ `RMX3392` (Android 14, Dimensity 920), serial `EILZRCFQLZIZ6H6P` (USB on `vivek-pc`). ALL lip accuracy, learning, and pitch numbers MUST come from Vivek's face on `RMX3392`.
->   - **Utkarsh's Phone:** `RMX5108`, serial `VCU4AAP7KVN7FQGQ` (USB on `utkarsh-pc`, reachable via `adb -H 100.68.32.39 -P 5037 -s VCU4AAP7KVN7FQGQ`).
-> - **Hard Rules:**
->   1. **NEVER commit `.task`, `.onnx`, or raw face recordings** to git. Pulled recordings stay strictly outside the repo (`%TEMP%\lazarus-vivek-eval-20261211\`).
->   2. **NEVER fabricate metrics** or claim phone runs that didn't happen. Separate JVM simulation vs real phone measurements clearly.
->   3. **Pitch rules:** Never use `"first"`, `"world's first"`, `"novel"`, or `"breakthrough"`. Prototype tested on healthy volunteers, not a medical device.
->   4. **Locked Product Decisions:** Emergency card speaks immediately on tap / full dwell (SOS bar only opens Emergency menu); Word Mode NEVER auto-speaks on word pick (explicit Speak tap or gaze Speak chip only); Top-1 Centre, Top-2 Left, Top-3 Right; Look Up = Retry; **Centre Re-Arm Rule** (`900 ms` settle grace / glance-away arming) mandatory.
->   5. **Finish Line Tagging:** Do NOT start stretch work (`feat/advanced-mode`) until all 8 Finish Line gates pass on `RMX3392` in Airplane Mode (3 consecutive runs, 0 crashes), `BUILD_LOG.md` has all real measured numbers, `main` is tagged `v1.0-core-demo`, and Vivek gives explicit OK.
+## 02:30 IST WAKE-UP BRIEFING FOR VIVEK (READ IN 30 SECONDS)
+
+- **Safety Checkpoint Tagged & Pushed:** `v0.9-pre-ui` (`caf6919`) is pushed on `origin` — full revert point before any overnight or UI changes. **RMX3392 (`EILZRCFQLZIZ6H6P`) was NEVER touched overnight.** **ZERO Kotlin UI files were modified** (waiting for your Option A/B/C pick!).
+- **1. PICK YOUR UI MOCKUP (Option A / B / C — same locked layout, zero Kotlin changed yet):**
+  - **6 Nano Banana Phone Renders + Notes:** `docs/ui-mockups/README.md` (`option_{a,b,c}_{word,emergency}.png`)
+    - **Option A:** *Warm Linen & Calm Teal* (daylight bedside, WCAG AAA min `7.83:1`)
+    - **Option B:** *Night Watch Slate & Soft Mint* (dim/night ICU, WCAG AAA min `9.90:1`)
+    - **Option C:** *Serene Mist & Clinical Indigo* (crisp neutral clinical, WCAG AAA min `8.05:1`)
+  - **Interactive 100% Offline `390×844` HTML Previews (open directly in browser):** `docs/ui-mockups/index.html`, `option_a.html`, `option_b.html`, `option_c.html`, and `states_preview.html` (Calibration + OOV "Not Sure" states).
+  - **Copy-Paste Compose Tokens:** `docs/ui-mockups/ACCESSIBILITY_AND_TOKENS.md` (all hex colours, typography sizes, corner radii, and WCAG AAA ratios verified — ~5-minute apply into `LazarusTheme.kt` once you pick!).
+- **2. MAJOR VSR & SAFETY FIXES LANDED TONIGHT (Verified on Your 321 Real Clips + Full JVM Suite):**
+  - **P0 Parity Bug Fixed (`PersonalClassifier.kt`):** Static audit (`docs/VSR_PARITY_AUDIT.md`) discovered Android defaulted to `shortlistK = 15` (coarse-only penalty on 25/40 words), which dropped real-clip Hybrid Top-3 to **`63.0% (51/81)`**! Passing `shortlistK = active.size` recovers **`+12.3 pts` -> `75.3% (61/81)`** and matches Python 100%.
+  - **Per-Clip Brightness Normalization + Exact Half-Up Parity Shipped (`OnnxVisualEncoder.kt` + `eval_suite.py`):** Engine A Top-3 jumped **`69.1% -> 75.3% (+6.2 pts)`**; Hybrid 80/20 Top-3 is **`75.3% (61/81, +1.2 pts vs fixed-mean 74.1%)`** under exact unified Android/Python half-up float32 parity (earlier `np.rint` half-even prototype saw `79.0% / +4.9 pts`), with **+20-gray-level lighting-shift invariance** and INT8 vs FP32 parity `cos = 0.997776`.
+  - **Re-Calibrated `OovThresholds` (`OovRejectionGate.kt`):** Updated to `tauSimEngineA = 0.849f`, `tauSimHybrid = 0.877f`, `tauSimEngineB = 0.993f` (`42.5%` raw-sim / `47.5%` full-gate OOV rejection), AND fixed an Engine B `tauMinMargin = 0.002f` bug that falsely rejected `92.6%` of clips in Engine-B-only fallback mode.
+  - **P1 Undo-vs-Confirm Race Fixed (`LazarusViewModel.kt`):** Static safety audit (`docs/FINISH_LINE_SAFETY_AUDIT.md`) caught an async `Dispatchers.IO` race where rapid Undo could outrace its preceding Confirm. Fixed with a strict FIFO controller operation queue + deterministic `CompletableDeferred` regression test.
+  - **NaN / Degenerate Vision Hardening (`:core-vision`):** Hardened `GazeRawExtractor`, `OneEuroFilter`, and `LoadGovernor` against NaN/Infinite/degenerate MediaPipe frames with 21/21 passing JVM tests.
+  - **Fix B/C (`brightness_plus_ridge_b_tnorm`) HELD as requested:** Ready in `ml-python/magnet_word_eval.py` (`pull_and_eval.ps1 -RunMagnetEval`). Currently scores **`46.9%` Top-1 (`+7.4 pts`) / `77.8%` Top-3 (`+3.7 pts`)** and cuts `pain` false Top-1s `7 -> 3` (details in `docs/MAGNET_WORD_ANALYSIS.md`).
+- **3. PITCH DECK, DEMO SCRIPT & JUDGE Q&A READY (0 Banned Words Verified by `demo_preflight.py`):**
+  - `docs/DEMO_SCRIPT_3MIN.md` (timed 3:00 `"I need blanket"` script with fallbacks)
+  - `docs/PITCH_CHEATSHEET.md`, `docs/DEMO_RUNBOOK.md`, `docs/JUDGE_QA_BRIEF.md` (16 tough clinical/ML/gaze/privacy Q&As)
+  - **4 Keynote-Grade 16:9 Nano Banana Pitch Slides:** `docs/ui-mockups/PITCH_VISUALS.md` (`pitch_architecture_diagram.png`, `pitch_centre_rearm_diagram.png`, `pitch_learning_curve_slide.png`, `pitch_elderly_icu_ergonomics.png`).
+- **4. YOUR 02:30 IST ACTION CHECKLIST TO TAG `v1.0-core-demo`:**
+  1. **Prep `RMX3392`:** Charge phone (`> 30%`; was 10% last check) and **turn media speaker volume UP** (was muted).
+  2. **Pick UI Mockup:** Open `docs/ui-mockups/index.html` (or PNGs in `docs/ui-mockups/README.md`) and tell Neon **Option A, B, or C** (~5 min to restyle `LazarusTheme.kt` + rebuild APK).
+  3. **Install Rebuilt Debug APK** (`android/app/build/outputs/apk/debug/app-debug.apk` — built & verified tonight with all VSR/OOV/Undo/Vision fixes!) and run `python android/scripts/demo_preflight.py --serial EILZRCFQLZIZ6H6P --apk android/app/build/outputs/apk/debug/app-debug.apk`.
+  4. **Optional Extra Takes (~5 takes each):** Record `need, call, light, cough, blanket, you, chest, better` on `RMX3392`, then run `.\android\scripts\pull_and_eval.ps1 -Serial EILZRCFQLZIZ6H6P -User vivek -OutDir "$env:TEMP\lazarus-eval-0230" -OnnxPath "android\app\src\main\assets\models\vsr_encoder_int8.onnx" -RunMagnetEval` to compare Baseline vs Brightness-only vs Brightness+Ridge+B_TNorm and decide whether to port Fix B/C.
+  5. **Enroll Train Clips** (Settings -> Enroll Recorded Train Clips — idempotent!).
+  6. **Live Gaze Benchmark (`RMX3392`):** `python android/scripts/gaze_accuracy_test.py --serial EILZRCFQLZIZ6H6P --mode both` (30-pick + 2-min Midas Touch 0-FP check).
+  7. **Finish Line (3x Consecutive Airplane Mode Runs of Gates 1–8):** Turn ON Airplane Mode, run `python android/scripts/run_finish_line_3x.py --serial EILZRCFQLZIZ6H6P --out-dir "$env:TEMP\lazarus-finish-line"`.
+  8. **Log final gaze & 3x numbers -> Tag `v1.0-core-demo` -> STOP for your explicit OK** before any `feat/advanced-mode` stretch work!
 
 ---
 
-## 1. Current Status — Where We Are Right Now
+> **BOSS HANDOVER NOTE (5-MINUTE TAKEOVER):**
+> - **Current Swarm Boss:** `vivek-pc/neon` (Boss Backup Order: `vivek-pc/neon -> utkarsh-pc/utkarsh-neon -> utkarsh-pc/claude -> vivek-pc/claude` last-resort failover ONLY; never use `vivek-pc/claude` as a worker; never use any Astra model).
+> - **Phones:** Vivek's `RMX3392` (`EILZRCFQLZIZ6H6P`, USB on `vivek-pc`) = demo phone / Vivek's face. Utkarsh's `RMX5108` (`VCU4AAP7KVN7FQGQ`, USB on `utkarsh-pc`).
+> - **Hard Rules:** Never commit `.task`, `.onnx`, or raw face recordings (recordings stay at `%TEMP%\lazarus-vivek-eval-20261211\`); never fabricate metrics; never use `"first"`, `"world's first"`, `"novel"`, or `"breakthrough"`; prototype tested on healthy volunteers, not a medical device; Emergency card speaks immediately on tap/dwell (SOS bar only opens Emergency menu); Word Mode NEVER auto-speaks (explicit Speak tap/chip only); Top-1 Centre, Top-2 Left, Top-3 Right; Look Up = Retry; **Centre Re-Arm Rule (`900 ms`)** locked.
 
-### Done & Verified on `main` + `RMX3392`
-- **All 7 Android modules fully implemented, unit-tested, and integrated in `MainActivity.kt`:**
-  - **`:core-contracts`** *(locked)*: `VisionContracts.kt`, `GazeContracts.kt` (Centre Re-Arm `900 ms`), `VsrContracts.kt` (`768-D`, `T=29`), `StateContracts.kt`.
-  - **`:core-vision`**: `FrontCameraView`, `FaceLandmarkerEngine`, `OneEuroFilter`, `LoadGovernor`, `MouthRoiExtractor` (`0.78` scale), `ArticulatoryExtractor` (128-D), `VisualVad` (5f pre-roll), `GazeRawExtractor`. **Verified live on `RMX3392`**: `24.9–27 fps` GPU, `22–27 ms` median.
-  - **`:core-gaze`**: `GazeSelectorImpl.kt` (5s calib, blink gate, L/C/R/Up dwell, **Centre Re-Arm Rule**, Speak chip, double-blink) — **34/34 `:core-gaze:test` PASS** (JVM; live phone gaze test next!).
-  - **`:core-lm`**: `IcuNgramLm.kt` (Add-k trigram/bigram/unigram, 40 canonical ICU seeds, online inc + exact Undo dec) — **`:core-lm:test` PASS**.
-  - **`:core-vsr`**: `ArticulatoryDtwMatcher`, `PersonalClassifier` (**calibrated `80/20` Hybrid A+B**), `OovRejectionGate` (**calibrated on Vivek's 321 real clips**: `tauSimA=0.840`, `tauSimB=0.990`, `tauSimHybrid=0.868`, `tauMinMargin=0.002`, `tauTop3SoftmaxMass=0.08`), `OnnxVisualEncoder` (**optional XNNPACK EP + CPU fallback + configurable threads**), `OnnxBenchmarkRunner`, `LazarusDao`, `LazarusDatabase`, `PersonalizationRepository` (Room + InMemory + atomic Undo + idempotent `clearSeedExemplars`), `WordVsrEngineImpl`.
-  - **`:app`**: `MainActivity.kt` (full Steps 4–7 integration: `LazarusRuntime`, `ModeFrameRouter`, `DiagnosticsHost`, `LaunchOptions`, Hero `WordModeScreen`, hands-free `EmergencyMenuScreen`, `RecorderScreen`, idempotent seed re-enrollment), `VocabRepository` (all 40 canonical seeds in EN/HI/KN — 120/120 tested!), `OfflineTtsManager` (24 bundled EN/HI/KN WAVs + offline Android TTS), `ClipRecordingStore` (`encodeDefaults=true`), `RecordedClipEnroller` (clean `CORE_25_WORD_IDS` strictly inside `core_40_words`), `CalibrationProfileStore`, `GazeTelemetryLogger`, `LazarusViewModel` (`LazarusStateController`), `HeroWordModeWidgets`, `GazeCalibrationOverlay`, `DemoDiagnosticsSheet`, `EmergencyGazeHelper`, `EmergencyGazeDriver`, `LazarusHeader`.
-  - **`ml-python/` & `android/scripts/`**: `eval_suite.py`, `check_android_parity.py`, `vocab_and_oov_advisor.py`, `learning_curve_eval.py`, `recording_audit.py`, `sentence_lm_eval.py`, `pull_and_eval.ps1`, `metrics_report_harness.py`, `run_onnx_bench_adb.py`, `compare_onnx_bench.py`, `gaze_accuracy_test.py`, `demo_preflight.py`, `smoke_e2e_core.py`, `run_finish_line_3x.py`, `docs/DEMO_RUNBOOK.md`.
-- **Integrated APK Verified Live on `RMX3392` (`EILZRCFQLZIZ6H6P`):**
-  - `demo_preflight.py --repo-only --apk`: **PASS** (0 tracked binaries, 40/60/8/40 vocab, 24 non-empty WAVs, `.task` & `.onnx` uncompressed `ZIP_STORED`).
-  - Cold launch on `RMX3392` (`--ez skip_calib true`): `TotalTime=2494 ms`, `FaceLandmarkerEngine initialized delegate=GPU ready=true`, Hero Word Mode rendering at **`GPU 27 fps · 27 ms`**, zero crashes/errors.
-  - Real on-device ONNX INT8 benchmark (`run_onnx_bench_adb.py`, CPU EP `threads=4`): **`317.3 ms` median / `321.5 ms` mean / `394.6 ms` p90** (`dim=768`, `norm=1.000000`). **Next:** rebuild with newly merged XNNPACK EP + calibrated `OovThresholds` + `80/20` hybrid and re-benchmark on `RMX3392`!
+---
+
+## 1. Current Status — Verified on `main` (Dec 12, 2026 00:25 IST)
+
+- **All 7 Android modules verified & green on `main`:**
+  - `:core-contracts` *(locked)*: `VisionContracts`, `GazeContracts` (`900 ms` Centre Re-Arm), `VsrContracts` (`768-D`, `T=29`), `StateContracts`.
+  - `:core-vision`: `FaceLandmarkerEngine` (verified live on `RMX3392`: `24.9–27 fps` GPU, `22–27 ms` median), `MouthRoiExtractor`, `ArticulatoryExtractor`, `VisualVad`, plus NaN/degenerate-hardened `GazeRawExtractor`, `OneEuroFilter`, `LoadGovernor`.
+  - `:core-gaze`: `GazeSelectorImpl` (5s calib, blink gate, L/C/R/Up dwell, **Centre Re-Arm Rule**, Speak chip, double-blink).
+  - `:core-lm`: `IcuNgramLm` (Add-k trigram/bigram/unigram, 40 canonical ICU seeds, online inc + exact Undo dec).
+  - `:core-vsr`: `OnnxVisualEncoder` (CPU EP default `317.3 ms`, per-clip brightness norm + exact half-up frame resampling), `ArticulatoryDtwMatcher`, `PersonalClassifier` (full-vocab `shortlistK = active.size`, `80/20` Hybrid), `OovRejectionGate` (calibrated `0.849 / 0.877 / 0.993` + Engine B margin fix), Room `LazarusDao`/`LazarusDatabase`/`PersonalizationRepository`, `WordVsrEngineImpl`.
+  - `:app`: Full Steps 4–7 `MainActivity` + FIFO-serialized `LazarusViewModel` (P1 Confirm/Undo race fixed) + `OfflineTtsManager` (24 verified audible EN/HI/KN WAVs) + `RecorderScreen` + `HeroWordModeWidgets` + `EmergencyMenuScreen` + `CalibrationProfileStore` + `GazeTelemetryLogger` + `RecordedClipEnroller`.
+  - `ml-python/` & `android/scripts/`: Full parity evaluation, 3-way `magnet_word_eval.py`, `learning_curve_eval.py`, `sentence_lm_eval.py`, `vocab_and_oov_advisor.py`, `check_android_parity.py`, `pull_and_eval.ps1`, `demo_preflight.py` (with pitch-hygiene, offline-HTML, volume & Airplane checks), `gaze_accuracy_test.py`, `run_finish_line_3x.py`, `run_onnx_bench_adb.py`.
 
 ---
 
 ## 2. Real Measured Numbers — Vivek's Face on `RMX3392` (Android 14)
 
-### A. Real Held-Out Lip-Reading Evaluation (321 Real Clips on `RMX3392`)
-*Dataset pulled outside repo (`%TEMP%\lazarus-vivek-eval-20261211\vivek`): **200 Train** (5 takes × 40 words), **81 Test** (2–3 takes × 40 words), **40 OOV** (36 unseen words + 4 still/blink controls). Audit: **40/40 words healthy, 0 corrupt/dark/flat clips**. ONNX INT8 vs FP32 real-clip parity (`check_android_parity.py`): `cosine = 0.997415`, `max_abs_diff = 0.011314`, `norm = 1.000000` (**PASS**).*
+### A. Real Held-Out Lip-Reading Evaluation (321 Real Clips on `RMX3392`, 40 Core Words, No LM Unless Noted)
+*Dataset stored outside git (`%TEMP%\lazarus-vivek-eval-20261211\vivek`): **200 Train** (5 takes × 40 words), **81 Test**, **40 OOV**. Audit: **40/40 healthy**. INT8 vs FP32 real-clip parity (`check_android_parity.py`, `clip_meanshift`): **`cosine = 0.997776`**, `max_abs_diff = 0.011266`, `norm = 1.000000`, `+20` brightness shift invariance **PASS**.*
 
-| Model / Configuration | Vocab Size | Held-Out Test Clips | Top-1 Accuracy | Top-3 Accuracy | OOV Rejection (at FR) |
-|---|---|---:|---:|---:|---|
-| Engine A (`vsr_encoder_int8.onnx`, 768-D, no LM) | 40 words | 81 | **40.7%** | **69.1%** | 37.5% @ 9.9% FR (`tau=0.844`) |
-| Engine B (Sakoe-Chiba DTW, 128-D, no LM) | 40 words | 81 | **18.5%** | **34.6%** | 22.5% @ 8.6% FR (`tau=0.993`) |
-| Hybrid A+B (65/35, no LM) | 40 words | 81 | **42.0%** | **71.6%** | — |
-| **Hybrid A+B (80/20, calibrated, no LM)** | **40 words** | **81** | **39.5%** | **74.1%** | **45.0% @ 9.9% FR** (`tau=0.868`) / **62.5% @ 13.6% FR** (`tau=0.890`) |
-| **Hybrid A+B (80/20, calibrated, no LM)** | **25 words (`Core-25`)** | **50** | **54.0%** | **80.0%** | **42.5% @ 8.0% FR** / **50.0% @ 14.0% FR** |
-| Hybrid A+B + ICU N-gram LM *(canonical seed sentences, 264 combos)* | 40 words | 264 combos | **76.6%** *(+39.4 pts)* | **87.2%** *(+31.5 pts)* | Full-sentence Top-3: `17.4% → 65.2%` (`"i need blanket"`: `0/8 → 8/8`) |
+| Configuration | Vocab | Test Clips | Top-1 | Top-3 | OOV Rejection (at FR) | Status |
+|---|---|---:|---:|---:|---|---|
+| Old Kotlin bug (`shortlistK=15` + `clip_meanshift`) | 40 | 81 | 40.7% | **63.0%** | 37.5% @ 19.8% FR | **FIXED** (`+12.3 pts` T3 recovered) |
+| Baseline fixed-mean `0.421` — Engine A | 40 | 81 | 40.7% | 69.1% | 37.5% @ 9.9% FR | Superseded |
+| Baseline fixed-mean `0.421` — Hybrid 80/20 | 40 | 81 | 39.5% | 74.1% | 45.0% @ 9.9% FR | Superseded |
+| **Shipped `clip_meanshift` — Engine A** | **40** | **81** | **42.0%** | **75.3%** *(+6.2 pts)* | **42.5% @ 9.9% FR** (`tau=0.848`) *(47.5% full gate)* | **SHIPPED** |
+| **Shipped `clip_meanshift` — Engine B (DTW)** | **40** | **81** | **18.5%** | **34.6%** | 22.5% @ 8.6% FR (`tau=0.993`) | **SHIPPED** |
+| **Shipped `clip_meanshift` — Hybrid 80/20 (full DTW)** | **40** | **81** | **40.7%** | **75.3%** *(+1.2 pts vs base; +12.3 vs old k=15)* | **42.5% @ 9.9% FR** (`tau=0.877`) *(47.5% full gate)* | **SHIPPED** |
+| Shipped `clip_meanshift` — Priority-25 (within 40-way ranking) | 25/40 | 50 | **44.0%** | **78.0%** | — | **SHIPPED** |
+| Shipped `clip_meanshift` + ICU N-gram LM *(264 canonical seed combos)* | 40 | 812 occ. | **81.5%** *(+48.8 pts)* | **86.7%** *(+27.1 pts)* | Sentence Top-3 pass: `20.8% -> 63.6%` | **SHIPPED** |
+| Candidate Fix B/C: `brightness_plus_ridge_b_tnorm` (`lambda=0.05` Train-LOOCV) | 40 | 81 | **46.9%** *(+7.4 pts)* | **77.8%** *(+3.7 pts)* | `pain` FP cut `7 -> 3` | **HELD for 02:30** (`magnet_word_eval.py`) |
 
-### B. Real 1-to-5-Shot Personalization Learning Curve (Engine A, 81 Held-Out Test Clips, 40 Words)
+*(Transparency note: Under earlier scratch `half-even` `np.rint` + float64 mean, `clip_meanshift` Hybrid scored `79.0%` (`+4.9 pts`); exact unified Android/Python `half-up` float32 parity scores `75.3%` (`+1.2 pts` vs fixed-mean baseline, `+6.2 pts` on Engine A, `+12.3 pts` vs old `shortlistK=15`). Full breakdown in `docs/MAGNET_WORD_ANALYSIS.md`.)*
+
+### B. Real 1-to-5-Shot Personalization Learning Curve (Engine A, `clip_meanshift`, 81 Held-Out Test Clips, 40 Words)
 | Enrolled Takes / Word | Top-1 | Top-3 | Mean Correct Rank |
 |---:|---:|---:|---:|
-| 1 take | 27.2% | 43.2% | 10.54 |
-| 2 takes | 32.1% | 51.9% | 7.07 |
-| 3 takes | 33.3% | 60.5% | 5.30 |
-| 4 takes | 37.0% | 66.7% | 4.88 |
-| **5 takes** | **40.7%** | **69.1%** | **4.63** *(+25.9 pts Top-3)* |
+| 1 take | 28.4% | 42.0% | 10.58 |
+| 2 takes | 33.3% | 53.1% | 7.04 |
+| 3 takes | 35.8% | 56.8% | 5.41 |
+| 4 takes | 35.8% | 70.4% | 4.85 |
+| **5 takes** | **42.0%** | **75.3%** | **4.59** *(+33.3 pts Top-3)* |
 
-*Standout real recovery examples (rank from 1→5 takes): `worse` (`25→5→1→1→1` and `29→8→2→1→1`), `family` (`37→2→1→2→1`), `medicine` (`38→5→2→2→1`).*
+*(Fixed-mean baseline 1->5 shot curve for reference: `43.2% -> 51.9% -> 60.5% -> 66.7% -> 69.1%`, `+25.9 pts`.)*
 
-### C. Real On-Device Performance (`RMX3392`, Android 14)
+### C. Real On-Device Performance (`RMX3392`, Android 14, Dimensity 920)
 | Metric | Measured Value | Condition |
 |---|---|---|
 | Cold launch `WaitTime` (Integrated Steps 4–7 APK) | **`2,509 ms`** (`TotalTime 2,494 ms`) | `adb shell am start -W --ez skip_calib true`, `RMX3392` |
 | MediaPipe FaceLandmarker GPU live throughput | **`24.9–27 fps`** (`22–27 ms` median, `34–35 ms` p90) | `RMX3392` live front cam, `480×640` upright |
 | Built-sentence offline Android TTS (`"I need water"`) | **`145 ms`** to `onStart`, 0 errors | `en-IN` offline on `RMX3392` |
 | Offline Emergency WAV playback (EN/HI/KN) | **0 errors** across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
-| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T — default)** | **Median `317.3 ms`, Mean `321.5 ms`, P90 `394.6 ms`** (`min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000`) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` |
-| ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, XNNPACK EP 4T — tested & rejected) | Median `413.2 ms`, Mean `426.6 ms`, P90 `513.0 ms` (`+95.9 ms` slower on QLinear/ConvInteger INT8) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` — reverted default `useXnnpack=false` |
-| Live Gaze 30-pick accuracy & 2-min 0-FP Midas check | *Pending live run with Vivek on `RMX3392`* | `gaze_accuracy_test.py --serial EILZRCFQLZIZ6H6P --mode both` |
-| Finish Line 3× Consecutive Airplane Mode Run | *Pending live run with Vivek on `RMX3392`* | Gates 1–8 on `RMX3392` before tagging `v1.0-core-demo` |
+| **ONNX INT8 Encoder (CPU EP 4T — default)** | **Median `317.3 ms`**, Mean `321.5 ms`, P90 `394.6 ms` (`min 213.1 ms`, `dim=768`, `norm=1.000000`) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` |
+| ONNX INT8 Encoder (XNNPACK EP 4T — rejected) | Median `413.2 ms`, Mean `426.6 ms`, P90 `513.0 ms` (`+95.9 ms` slower on QLinear/ConvInteger) | 20 runs on `RMX3392` — default kept `useXnnpack=false` |
+| Live Gaze 30-pick accuracy & 2-min 0-FP Midas check | *Pending 02:30 live run with Vivek on `RMX3392`* | `gaze_accuracy_test.py --serial EILZRCFQLZIZ6H6P --mode both` |
+| Finish Line 3x Consecutive Airplane Mode Run | *Pending 02:30 live run with Vivek on `RMX3392`* | `run_finish_line_3x.py` before tagging `v1.0-core-demo` |
 
 ---
 
-## 3. In-Flight Tasks & Remaining Critical Path
-
-### Currently Running on Swarm
-- `t261211-2114-c7d3` (`utkarsh-pc/codex-terra`): `FinishLineFlowSimulationTest.kt` (full JVM end-to-end state machine + VSR + LM + Gaze simulation).
-- `t261211-2116-0a6d` (`utkarsh-pc/codex-sol`): Python regression tests for omitted `meta.json` defaults (`ml-python/`).
-- `t261211-2116-fb44` (`utkarsh-pc/utkarsh-neon`): Peer code review of `MainActivity.kt` + Hero Word/Emergency UI audit & polish.
-- `t261211-2117-281e` (`vivek-pc/codex-terra`): `:core-lm` Finish Line demo sentences & Undo unit tests.
-- `t261211-2117-e520` (`vivek-pc/codex-sol`): `:core-gaze` Finish Line scenarios & Centre Re-Arm stress tests.
-
-### Remaining Critical Path to `v1.0-core-demo`
-1. **Rebuild & Reinstall Calibrated + XNNPACK APK on `RMX3392`:** Run full Gradle test suite (`:core-vision:test :core-gaze:test :core-lm:test :core-vsr:test :app:testDebugUnitTest :app:assembleDebug`), install on `RMX3392`, re-run `run_onnx_bench_adb.py` (compare XNNPACK vs CPU EP), and run `run_finish_line_3x.py` smoke check.
-2. **Decide 40 vs 25 Words WITH VIVEK:** Core-40 (`74.1%` isolated Top-3 / `87.2%` LM-assisted) vs Core-25 (`80.0%` isolated Top-3 before LM); both toggleable in Diagnostics.
-3. **Enroll Vivek's 200 Train Clips on `RMX3392`** (Settings → Enroll Recorded Train Clips — now idempotent via `clearSeedExemplars`).
-4. **Live Gaze Test + All 8 Finish Line Gates in Airplane Mode on `RMX3392`** (3 consecutive crash-free runs).
-5. **Log Final Numbers, Tag `v1.0-core-demo`, and STOP for Vivek's Explicit OK** before any stretch work on `feat/advanced-mode`.
-
----
-
-## 4. Stack & Versions (Phone-Proven on `RMX3392`)
-Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.0)` · `minSdk 28` · Compose BOM `2026.02.01` · CameraX `1.6.2` · MediaPipe `tasks-vision:1.2.0` (`noCompress += "task"`) · ONNX Runtime Android `1.32.0` (`arm64-v8a`, `noCompress += "onnx"`) · Room `2.8.5` + KSP `2.3.15` · OkHttp `4.12.0` · Kotlinx Serialization `1.8.1`.
-
-## 5. Open Problems
-1. **Offline arbitrary Kannada sentences in Word Mode** still need the `kn-IN` Google Speech offline pack on `RMX3392` (`isLanguageAvailable=1` unverified offline); **Emergency Kannada works 100% offline** via bundled MMS WAVs (`clips/kn/P01..P08.wav`).
-2. **ONNX INT8 CPU latency (`317 ms` median)** is slightly above our `<250 ms` ideal target; testing newly merged XNNPACK EP next (and FP32 if needed).
-3. **Live Gaze & 3× Airplane Mode Finish Line verification on `RMX3392`** are the final remaining live gates before tagging `v1.0-core-demo`.
+## 3. Open Problems & Notes for 02:30 IST
+1. **Live phone sign-offs still pending (by design while Vivek sleeps):** Live 30-pick gaze accuracy, 2-minute Midas Touch check, arbitrary Kannada Word Mode offline TTS pack check on `RMX3392`, and 3x consecutive Airplane Mode Finish Line runs.
+2. **Stale `vivek-pc` swarm queue items (`8891`, `e45a`, `abba`, `b47c`, `67f2`):** `vivek-pc` swarm watchdog restarted the listener every ~10m during slow GitHub backoffs overnight. All five pieces were completed cleanly on `utkarsh-pc` / orchestrator and are ALREADY merged & verified on `main` — if any of those old `vivek-pc` branches ever surface in `WAITING REVIEW`, simply `swarm reject` them as superseded.
+3. **Vertical layout budget note (`docs/ui-mockups/ACCESSIBILITY_AND_TOKENS.md`):** On 1080×2400 density-3 screens (`800 dp` tall), applying `64 dp` card/bar heights across all Word Mode rows leaves tight room around the camera preview; keep the locked layout proportions when applying the chosen Option A/B/C theme palette into `LazarusTheme.kt`.

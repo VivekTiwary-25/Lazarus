@@ -37,9 +37,9 @@
 **Evidence / Code Anchor:** `android/core-vsr/src/main/kotlin/com/lazarus/vsr/OnnxVisualEncoder.kt` (`OnnxVisualEncoder`, 768-D INT8); `android/core-vsr/src/main/kotlin/com/lazarus/vsr/PersonalClassifier.kt` (`score`, 80/20 fusion); `BUILD_LOG.md` §2A, 128-D DTW.
 
 ### 7. What happens when hospital lighting differs from your demo room?
-**25-Second Spoken Answer:** The encoder subtracts each clip's average brightness before inference, which is intended to reduce sensitivity to uniform brightness shifts. That does not solve shadows, occlusion or every lighting change. We still need controlled testing across hospital and venue conditions before claiming robust performance.
+**25-Second Spoken Answer:** The encoder subtracts each clip's average brightness before inference so uniform room brightness shifts cancel out. On our 81 held-out test clips—where several words shifted by up to 23.7 gray levels between train and test—that raised Engine A top-three recall from 69.1% to 75.3% and held 80/20 hybrid top-three at 75.3%. It does not solve harsh shadows or occlusion, so controlled venue testing still matters.
 
-**Evidence / Code Anchor:** `android/core-vsr/src/main/kotlin/com/lazarus/vsr/OnnxVisualEncoder.kt` (`OnnxVisualPreprocessor.packTensor`); `android/core-vsr/src/test/kotlin/com/lazarus/vsr/OnnxVisualPreprocessorTest.kt` (`constantBrightnessShiftsLeavePackedTensorUnchanged`). The supplied `BUILD_LOG.md` does not document a normalized 79.0% result or a +4.9 percentage-point gain; do not present either as verified.
+**Evidence / Code Anchor:** `android/core-vsr/src/main/kotlin/com/lazarus/vsr/OnnxVisualEncoder.kt` (`OnnxVisualPreprocessor.packTensor`); `docs/MAGNET_WORD_ANALYSIS.md`; `BUILD_LOG.md` §2A (exact unified Android/Python half-up `clip_meanshift` parity: 75.3% Top-3; earlier half-even prototype saw 79.0%).
 
 ### 8. Does personalizing mean training a neural network on the phone?
 **25-Second Spoken Answer:** No backpropagation is needed on the phone. Confirmed examples are stored locally, and the classifier compares new clips with stored examples and an updated per-word prototype. In the recorded Engine A evaluation, top-three accuracy rose from 43.2% with one example per word to 69.1% with five, on the same 81 held-out clips.

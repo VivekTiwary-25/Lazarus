@@ -102,8 +102,8 @@ class MagnetEvaluationTests(unittest.TestCase):
         shifted = crops.copy()
         shifted[:, 4:92, 4:92] += 30
         np.testing.assert_allclose(tensor, magnet.preprocess_brightness(shifted), atol=2e-7)
-        self.assertGreater(float(np.max(np.abs(magnet.preprocess_a(crops) -
-                                               magnet.preprocess_a(shifted)))), .7)
+        self.assertGreater(float(np.max(np.abs(magnet.preprocess_a(crops, photometric_mode="fixed_0421") -
+                                               magnet.preprocess_a(shifted, photometric_mode="fixed_0421")))), .7)
 
     def test_train_only_fit_ignores_relabelled_and_changed_heldout_clips(self):
         original = recordings()

@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 DEFAULT_VOCAB = Path(__file__).resolve().parent.parent / "android/app/src/main/assets/icu_vocab_v1.json"
@@ -104,6 +105,8 @@ def main(argv=None):
         import eval_suite
         report = eval_suite.evaluate(eval_suite.load_clips(args.recordings, args.user), vocab, onnx=args.onnx)
     summary = summarize(report, vocab)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(summary, end="")
     if args.out_md:
         args.out_md.write_text(summary, encoding="utf-8")

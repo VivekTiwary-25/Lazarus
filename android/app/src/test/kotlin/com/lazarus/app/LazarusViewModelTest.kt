@@ -709,6 +709,87 @@ class LazarusViewModelTest {
         assertNull(ui.notSureReason)
     }
 
+    // ------------------------------------------------------------------ FIFO Confirm/Undo ordering (P1)
+
+    @Test
+    fun rapidUndoWaitsForDelayedConfirmationInStrictFifoOrder() = kotlinx.coroutines.runBlocking {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+        var persisted = 0
+        val delayedEngine = object : WordVsrEngine by engine {
+            override suspend fun commitConfirmation(
+                userId: String,
+                confirmedWordId: String,
+                prevWords: List<String>,
+                clipEmbedding: FloatArray?,
+                clipArticulatory: FloatArray,
+                wasTop1: Boolean,
+            ): Long {
+                events.add("commit_start:$confirmedWordId")
+                gate.await()
+                persisted++
+                events.add("commit_done:$confirmedWordId")
+                return persisted.toLong()
+            }
+
+            override suspend fun undoLastConfirmation(userId: String): Boolean {
+                events.add("undo_start")
+                if (persisted <= 0) return false
+                persisted--
+                events.add("undo_done")
+                return true
+            }
+
+            override suspend fun getLearningStats(userId: String) =
+                LearningMeterStats(persisted, List(persisted) { 1f })
+        }
+        val ioScope = kotlinx.coroutines.CoroutineScope(
+            kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO,
+        )
+        try {
+            val ctrl = LazarusStateController(
+                vsrEngine = delayedEngine,
+                onSpeak = { _, _, _ -> },
+                scope = ioScope,
+            )
+            ctrl.skipCalibration()
+            engine.nextResult = candidates("water", "pain", "help")
+            ctrl.onClipCaptured(clip())
+            // Wait until prediction populates top3 on IO dispatcher.
+            val predDeadline = System.currentTimeMillis() + 3000
+            while (ctrl.uiState.value.fsmState != LazarusFsmState.GAZE_CONFIRMING &&
+                System.currentTimeMillis() < predDeadline
+            ) Thread.sleep(5)
+            assertEquals(LazarusFsmState.GAZE_CONFIRMING, ctrl.uiState.value.fsmState)
+
+            // Confirm then immediately Undo (plus redundant double-tap Undo) while commit is suspended.
+            ctrl.onEvent(LazarusEvent.CardConfirmed(0, viaTouch = true))
+            ctrl.onEvent(LazarusEvent.UndoRequested)
+            ctrl.onEvent(LazarusEvent.UndoRequested) // empty sentence -> ignored
+            assertTrue(ctrl.uiState.value.sentenceWords.isEmpty())
+
+            // Wait briefly to prove undo does NOT leapfrog commit before gate completes.
+            Thread.sleep(40)
+            assertFalse("Undo must not run before commit completes", events.contains("undo_start"))
+
+            gate.complete(Unit)
+            val doneDeadline = System.currentTimeMillis() + 3000
+            while (!events.contains("undo_done") && System.currentTimeMillis() < doneDeadline) Thread.sleep(5)
+            // Allow final stats refresh to settle.
+            val statsDeadline = System.currentTimeMillis() + 3000
+            while (ctrl.uiState.value.learningStats.totalConfirmedWords != 0 &&
+                System.currentTimeMillis() < statsDeadline
+            ) Thread.sleep(5)
+
+            assertEquals(listOf("commit_start:water", "commit_done:water", "undo_start", "undo_done"), events)
+            assertEquals(0, persisted)
+            assertEquals(0, ctrl.uiState.value.learningStats.totalConfirmedWords)
+            assertTrue(ctrl.uiState.value.sentenceWords.isEmpty())
+        } finally {
+            ioScope.cancel()
+        }
+    }
+
     companion object {
         fun candidates(vararg words: String) = VsrPredictionResult.Candidates(
             top3 = words.mapIndexed { i, w -> WordCandidate(w, w, 1f - i * 0.1f, 0.9f - i * 0.1f, -1f) },

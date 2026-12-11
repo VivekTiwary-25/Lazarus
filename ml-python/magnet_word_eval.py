@@ -31,7 +31,7 @@ def preprocess_brightness(crops):
 
 
 def embed(session, crops, brightness):
-    tensor = preprocess_brightness(crops) if brightness else preprocess_a(crops)
+    tensor = preprocess_brightness(crops) if brightness else preprocess_a(crops, photometric_mode="fixed_0421")
     value = np.asarray(session.run(["embedding"], {"video": tensor})[0], dtype=np.float32)
     if value.shape != (1, 768) or not np.isfinite(value).all():
         raise ValueError("ONNX embedding must be finite with shape (1, 768)")

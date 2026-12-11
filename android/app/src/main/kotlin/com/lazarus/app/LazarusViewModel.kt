@@ -30,8 +30,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 /**
  * Pure-Kotlin Lazarus finite state machine + safety orchestration (host-JVM testable).
@@ -63,7 +61,10 @@ class LazarusStateController(
     private val gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
 ) {
     private val lock = Any()
-    private val engineMutex = Mutex()
+    private val pendingEngineOps = ArrayDeque<suspend () -> Unit>()
+    private var engineQueueJob: Job? = null
+    /** Successful confirmations persisted in FIFO order and eligible for Undo rollback. */
+    private var undoableConfirmations = 0
 
     private val _uiState = MutableStateFlow(LazarusUiState())
     val uiState: StateFlow<LazarusUiState> = _uiState.asStateFlow()
@@ -422,20 +423,21 @@ class LazarusStateController(
             )
         }
         // NO ACCIDENTAL SPEECH: confirming a card never calls onSpeak.
-        scope.launch {
-            engineMutex.withLock {
-                runCatchingEngine {
-                    vsrEngine.commitConfirmation(
-                        userId = userId,
-                        confirmedWordId = candidate.wordId,
-                        prevWords = prevWords,
-                        clipEmbedding = prediction.clipEmbedding,
-                        clipArticulatory = prediction.clipArticulatory,
-                        wasTop1 = index == 0,
-                    )
-                }
-                refreshLearningStatsLocked()
+        enqueueEngineOpLocked {
+            val txId = runCatchingEngine {
+                vsrEngine.commitConfirmation(
+                    userId = userId,
+                    confirmedWordId = candidate.wordId,
+                    prevWords = prevWords,
+                    clipEmbedding = prediction.clipEmbedding,
+                    clipArticulatory = prediction.clipArticulatory,
+                    wasTop1 = index == 0,
+                )
             }
+            if (txId != null) {
+                synchronized(lock) { undoableConfirmations++ }
+            }
+            refreshLearningStatsLocked()
         }
     }
 
@@ -453,11 +455,15 @@ class LazarusStateController(
         val remaining = s.sentenceWords.dropLast(1)
         mutate { it.copy(sentenceWords = remaining, canUndo = remaining.isNotEmpty()) }
         if (remaining.isEmpty()) _speakChipGazeProgress.value = 0f
-        scope.launch {
-            engineMutex.withLock {
-                runCatchingEngine { vsrEngine.undoLastConfirmation(userId) }
-                refreshLearningStatsLocked()
+        enqueueEngineOpLocked {
+            val shouldUndo = synchronized(lock) { undoableConfirmations > 0 }
+            if (shouldUndo) {
+                val undone = runCatchingEngine { vsrEngine.undoLastConfirmation(userId) } == true
+                if (undone) {
+                    synchronized(lock) { if (undoableConfirmations > 0) undoableConfirmations-- }
+                }
             }
+            refreshLearningStatsLocked()
         }
     }
 
@@ -472,6 +478,26 @@ class LazarusStateController(
         resetGazeTelemetry()
         gazeSelector.resetDwell()
         mutate { it.copy(top3Candidates = emptyList(), gazeState = idleGazeState(false)) }
+    }
+
+    private fun enqueueEngineOpLocked(operation: suspend () -> Unit) {
+        pendingEngineOps.addLast(operation)
+        if (engineQueueJob == null || engineQueueJob?.isActive != true) {
+            engineQueueJob = scope.launch { drainEngineOps() }
+        }
+    }
+
+    private suspend fun drainEngineOps() {
+        while (true) {
+            val next = synchronized(lock) {
+                if (pendingEngineOps.isEmpty()) {
+                    engineQueueJob = null
+                    return
+                }
+                pendingEngineOps.removeFirst()
+            }
+            next()
+        }
     }
 
     private suspend fun refreshLearningStatsLocked() {
@@ -556,8 +582,8 @@ class LazarusStateController(
 
     fun updateEngineMode(mode: VsrEngineMode): Unit = synchronized(lock) {
         mutate { it.copy(engineMode = mode) }
-        scope.launch {
-            engineMutex.withLock { runCatchingEngine { vsrEngine.initialize(mode, activeVocabIds) } }
+        enqueueEngineOpLocked {
+            runCatchingEngine { vsrEngine.initialize(mode, activeVocabIds) }
         }
     }
 
