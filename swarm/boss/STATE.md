@@ -105,15 +105,15 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 17
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-11 23:09:23)
-- **Reason:** boss PC vivek-pc down (2m ago)
+- **Epoch:** 18
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-11 23:17:58)
+- **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (0)
-- (none)
+### Waiting for Review (1)
+- `t261211-2303-82fc` (vivek-pc/codex-sol): Scripts Tests: Add Automated Verification Suite for `pull_and_eval.ps1` (`test_pull_and_eval.py`)
 
-### Queued / Running (8)
+### Queued / Running (7)
 - `t261211-2241-8891` (vivek-pc/codex-luna): ML-Python: Sync Per-Clip Brightness Norm + 80/20 Hybrid in `eval_suite.py` & `check_android_parity.py`, Re-Score Real 81 Vivek Clips
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
 - `t261211-2243-d685` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): 3 Self-Contained `390×844` Options in `docs/ui-mockups/` (No Kotlin!)
@@ -121,4 +121,3 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 - `t261211-2253-9f79` (utkarsh-pc/codex-luna): ML-Python: Align `vocab_and_oov_advisor.py` `PRIORITY_25` With Canonical `CORE_25_WORD_IDS` (`sleep`/`head`)
 - `t261211-2256-65c1` (utkarsh-pc/codex-luna): UI Mockups (Static Phone-Sized HTML): Gaze Calibration & OOV "Not Sure" States Preview (`docs/ui-mockups/states_preview.html`, No Kotlin!)
 - `t261211-2256-b374` (utkarsh-pc/codex-luna): App Tests: `CalibrationProfileStore` Recovery & `GazeTelemetryLogger` Contract Parity Tests (JVM)
-- `t261211-2303-82fc` (vivek-pc/codex-sol): Scripts Tests: Add Automated Verification Suite for `pull_and_eval.ps1` (`test_pull_and_eval.py`)
