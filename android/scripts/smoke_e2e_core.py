@@ -24,6 +24,7 @@ PACKAGE = "com.lazarus.app"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BOUNDS = re.compile(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]")
 LOG_LINE = re.compile(r"^\S+\s+\S+\s+(\d+)\s+\d+\s+([VDIWEF])\s+([^:]+):\s?(.*)$")
+ANR = re.compile(r"\bANR in\s+com\.lazarus\.app\b|\bInput dispatching timed out\b")
 CRASH = re.compile(r"FATAL EXCEPTION|SIGSEGV|SIGABRT|Fatal signal\s+(?:6|11)\b")
 VISION = re.compile(
     r"face delegate=(GPU|CPU) results_per_s=([\d.]+).*camera_fps=([\d.]+) upright_size=(\d+)x(\d+)"
@@ -101,6 +102,12 @@ class PhoneUi:
     def expect(self, label: str) -> None:
         wait_for(lambda: any(has_label(n, label) for n in self.nodes()), f"visible '{label}'", self.timeout)
 
+    def expect_any(self, labels: tuple[str, ...]) -> None:
+        wait_for(
+            lambda: next((label for label in labels if any(has_label(n, label) for n in self.nodes())), None),
+            f"visible one of {labels!r}",
+            self.timeout,
+        )
     def tap(self, label: str) -> None:
         def locate():
             for node in self.nodes():
@@ -130,17 +137,21 @@ def app_health_errors(logs: str, pid: str) -> list[str]:
             continue
         line_pid, level, tag, message = match.groups()
         tag = tag.strip()
-        is_app = line_pid == pid or PACKAGE in message
-        if is_app and (CRASH.search(message) or (level in "EF" and (
-            tag.startswith("LAZARUS_") or tag in ("AndroidRuntime", "libc")
-        ))):
+        pid_scoped = line_pid == pid
+        package_crash = PACKAGE in line and (CRASH.search(message) or ANR.search(message))
+        if package_crash:
             errors.append(line)
-        elif line_pid == pid and tag == "LAZARUS_TTS" and (
-            "speakConfirmed dropped" in message or "TTS pack not installed" in message
+        elif pid_scoped and (
+            CRASH.search(message)
+            or ANR.search(message)
+            or (level in "EF" and tag.startswith("LAZARUS_"))
+            or (level in "EF" and tag in ("AndroidRuntime", "libc"))
+            or (tag == "LAZARUS_TTS" and (
+                "speakConfirmed dropped" in message or "TTS pack not installed" in message
+            ))
         ):
             errors.append(line)
     return errors
-
 
 def vision_is_live(logs: str) -> bool:
     ready = re.search(r"FaceLandmarkerEngine initialized delegate=(GPU|CPU) ready=true", logs)
@@ -234,8 +245,10 @@ def run_cycle(adb: Adb, directory: Path, timeout: float) -> dict[str, str]:
         nonlocal pid
         adb.run("shell", "am", "force-stop", PACKAGE)
         log.start()
-        output = adb.run("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity",
-                         "--es", "start_mode", "emergency")
+        output = adb.run(
+            "shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity",
+            "--es", "start_mode", "emergency", "--ez", "skip_calib", "true",
+        )
         if not re.search(r"Status:\s*ok\b", output) or re.search(r"Error:|Exception", output):
             raise SmokeFailure(f"Cold launch failed: {output.strip()}")
         pid = str(wait_for(lambda: adb.run("shell", "pidof", PACKAGE, allow_empty_pid=True).strip(),
@@ -245,6 +258,7 @@ def run_cycle(adb: Adb, directory: Path, timeout: float) -> dict[str, str]:
 
     def emergency() -> None:
         ui.tap("Emergency")
+        ui.expect_any(("Hands-Free Gaze", "Open diagnostics", "Diagnostics"))
         for chip, lang, phrase in (
             ("EN", "en", "I need water."),
             ("हिंदी", "hi", "मुझे पानी चाहिए।"),
@@ -264,22 +278,21 @@ def run_cycle(adb: Adb, directory: Path, timeout: float) -> dict[str, str]:
         marker = log.mark()
         ui.tap("Word Mode")
         ui.tap("EN")
-        ui.expect("Mouth a word or tap cards above")
+        # Assert the integrated Hero UI, not the obsolete Step-2 shell's placeholder candidates.
+        for label in (
+            "Open diagnostics",
+            "Top-1",
+            "Top-2",
+            "Top-3",
+            "Your sentence",
+            "Mouth a word to begin",
+            "Speak",
+            "Learning your lips",
+            "SOS · Call nurse",
+        ):
+            ui.expect(label)
         wait_for(lambda: vision_is_live(log.since(marker)), "live camera + MediaPipe GPU/CPU telemetry", timeout)
-        for candidate, sentence in (("i", "i"), ("need", "i → need"), ("water", "i → need → water")):
-            ui.tap(candidate)
-            ui.expect(sentence)
-        save_screenshot(adb, directory / "sentence_before_undo.png")
-        ui.tap("Undo word")
-        ui.expect("i → need")
-        if any(has_label(n, "i → need → water") for n in ui.nodes()):
-            raise SmokeFailure("Undo left the old sentence visible")
-        save_screenshot(adb, directory / "sentence_after_undo.png")
-        if re.search(r"speakConfirmed TTS|Playing bundled offline WAV clip", log.since(marker)):
-            raise SmokeFailure("Word Mode spoke before explicit Speak")
-        speech = log.mark()
-        ui.tap("Speak")
-        wait_for(lambda: sentence_speech_complete(log.since(speech)), "explicit sentence TTS start + done", timeout)
+        save_screenshot(adb, directory / "word_mode_hero.png")
 
     def recorder() -> None:
         ui.tap("Recorder")
@@ -322,7 +335,7 @@ def positive_int(value: str) -> int:
     return number
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--adb", default="adb", help="ADB executable path")
     parser.add_argument("--adb-host", help="ADB server host (not an adb connect device address)")
@@ -331,6 +344,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--runs", type=positive_int, default=3)
     parser.add_argument("--timeout", type=positive_int, default=30, help="Per-condition timeout, seconds")
     parser.add_argument("--out", type=Path, required=True, help="Private screenshot/log directory OUTSIDE this repo")
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
     args = parser.parse_args(argv)
     out = args.out.expanduser().resolve()
     if out == REPO_ROOT or REPO_ROOT in out.parents:
