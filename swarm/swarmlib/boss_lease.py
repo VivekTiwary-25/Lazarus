@@ -334,6 +334,9 @@ def launch_boss_session(agent_name, epoch, reason="failover"):
         % (epoch, reason)
     )
 
+    if harness.interactive_agent_running(hkind):
+        return False, "an interactive %s session is already open on %s" % (hkind, me)
+
     # Test hook for Linux multi-machine simulation
     test_cmd = os.environ.get("SWARM_BOSS_LAUNCH_CMD")
     if test_cmd:
@@ -345,9 +348,6 @@ def launch_boss_session(agent_name, epoch, reason="failover"):
             util.event("auto-launched boss session %s/%s (epoch %s)" % (me, agent_name, epoch))
             return True, "launched via test hook"
         return False, "launch hook failed: %s" % (res.err or res.out).strip()
-
-    if harness.interactive_agent_running(hkind):
-        return False, "an interactive %s session is already open on %s" % (hkind, me)
 
     cmd = harness.interactive_boss_cmd(w, prompt, cwd)
     env = harness.env_for(w)

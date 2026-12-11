@@ -63,6 +63,7 @@ def make_bare_repo(root: Path, name="remote.git") -> Path:
     shutil.copytree(SWARM_SRC, seed / "swarm", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for mf in (seed / "swarm" / "config" / "machines").glob("*.json"):
         mf.unlink()
+    (seed / "swarm" / "boss" / "lease.json").unlink(missing_ok=True)
     routing_p = seed / "swarm" / "config" / "routing.json"
     routing = json.loads(routing_p.read_text(encoding="utf-8"))
     routing["routes"]["routine"] = ["fake/*"]
@@ -666,6 +667,82 @@ def main():
         r_unk = swarm_cli(pc_agy, port, "add", "copilot", "--name", "z", extra_env=agy_env)
         ok("swarm add <unknown tool> lists known tools",
            r_unk.returncode != 0 and "agy, claude, codex" in r_unk.stdout, r_unk.stdout.strip())
+
+        # ---------- 12. Headless worker processes must not block `boss start` ----------
+        from types import SimpleNamespace
+        py_name = Path(sys.executable).stem if util.is_windows() else Path(os.path.realpath(sys.executable)).name[:15]
+        real_cmds = harness._process_cmdlines(py_name)
+        ok("_process_cmdlines queries real OS processes cleanly",
+           isinstance(real_cmds, list) and len(real_cmds) >= 1, f"name={py_name}, count={len(real_cmds)}")
+
+        ok_sw_c, msg_sw_c, _ = boss_lease.switch_boss("vivek-pc/claude-boss", reason="headless boss start test")
+        ok("switch boss to claude-boss for headless check", ok_sw_c, msg_sw_c)
+        mcfg_agy = config.machine_cfg("vivek-pc")
+        mcfg_agy["workers"].extend([
+            {"name": "claude-boss", "harness": "claude", "model": "claude-sonnet-4-6",
+             "profile": None, "usage_provider": "anthropic", "usage_match": "", "kinds": ["routine"], "enabled": True},
+            {"name": "omp-boss", "harness": "omp", "model": "openai-codex/gpt-5",
+             "profile": None, "usage_provider": "openai-codex", "usage_match": "", "kinds": ["routine"], "enabled": True},
+        ])
+        config.save_machine_cfg(mcfg_agy)
+
+        boss_start_marker = tmp / "boss_start_headless.txt"
+        os.environ["SWARM_BOSS_LAUNCH_CMD"] = f"open({str(boss_start_marker)!r}, 'w').write('started')"
+        orig_proc_cmdlines = harness._process_cmdlines
+        fake_procs = {}
+        try:
+            harness._process_cmdlines = lambda name: list(fake_procs.get(name, []))
+
+            # Exact regression: headless claude worker (-p) + chrome native host must NOT block `boss start`
+            fake_procs["claude"] = [
+                r'"C:\Users\utkarsh\.local\bin\claude.exe" -p --dangerously-skip-permissions --model claude-sonnet-4-6 "Read SWARM_TASK.md in the current folder and do the task it describes."',
+                r'"C:\Users\utkarsh\.local\bin\claude.exe"  "--chrome-native-host"',
+            ]
+            rc_c = boss_lease.boss_cmd(SimpleNamespace(action="start"))
+            ok("headless claude worker does not block boss start",
+               rc_c == 0 and boss_start_marker.exists() and not harness.interactive_agent_running("claude"),
+               f"rc={rc_c}")
+
+            # Headless omp worker (-p) + internal __omp_worker_daemon child + usage probe must NOT block `boss start`
+            fake_procs["omp"] = [
+                r'C:\Users\utkarsh\AppData\Local\omp\omp.EXE -p --auto-approve --no-title --model openai-codex/gpt-5 --max-time 45m --cwd C:\Users\utkarsh\.swarm\swarms\lazarus\work\t1 "Read SWARM_TASK.md in the current folder and do the task it describes."',
+                r'"C:\Users\utkarsh\AppData\Local\omp\omp.exe" __omp_worker_daemon',
+                r'"C:\Users\utkarsh\AppData\Local\omp\omp.exe" usage --json',
+            ]
+            ok_omp, det_omp = boss_lease.launch_boss_session("omp-boss", 2, reason="manual start")
+            ok("headless omp worker + daemon does not block boss start",
+               ok_omp and not harness.interactive_agent_running("omp"), det_omp)
+
+            # Headless agy worker (-p) + usage/login probes must NOT block `boss start`
+            fake_procs["agy"] = [
+                r'"C:\Users\utkarsh\AppData\Local\agy\bin\agy.exe" --dangerously-skip-permissions --model gemini-4-neon-high -p "Read SWARM_TASK.md in the current folder and do the task it describes."',
+                r'"C:\Users\utkarsh\AppData\Local\agy\bin\agy.exe" usage --json',
+                r'"C:\Users\utkarsh\AppData\Local\agy\bin\agy.exe" login --status',
+            ]
+            ok_agy, det_agy = boss_lease.launch_boss_session("x-neon", 2, reason="manual start")
+            ok("headless agy worker does not block boss start",
+               ok_agy and not harness.interactive_agent_running("agy"), det_agy)
+
+            # Real interactive session alongside headless worker MUST still block `boss start`
+            fake_procs["claude"].append(r'"C:\Users\utkarsh\.local\bin\claude.exe"')
+            boss_start_marker.unlink(missing_ok=True)
+            rc_c_blk = boss_lease.boss_cmd(SimpleNamespace(action="start"))
+            ok_c_blk, det_c_blk = boss_lease.launch_boss_session("claude-boss", 2, reason="manual start")
+            ok("real interactive claude session still blocks boss start",
+               rc_c_blk != 0 and not ok_c_blk and "already open" in det_c_blk and not boss_start_marker.exists(),
+               det_c_blk)
+
+            # Interactive agy (-i) and omp sessions still detected; --print and work-dir argv still ignored
+            fake_procs["agy"].append(r'"C:\Users\utkarsh\AppData\Local\agy\bin\agy.exe" --model gemini-4-neon-high -i "You are now the swarm boss"')
+            fake_procs["omp"].append(r'"C:\Users\utkarsh\AppData\Local\omp\omp.exe" --cwd D:\projects\Lazarus')
+            ok("interactive omp and agy sessions still detected; --print/work-dir ignored",
+               harness.interactive_agent_running("agy")
+               and harness.interactive_agent_running("omp")
+               and not harness._is_interactive_cmdline("claude", ["claude", "--print", "hi"])
+               and not harness._is_interactive_cmdline("omp", ["omp", "--cwd", "/home/u/.swarm/swarms/lazarus/work/t1"]))
+        finally:
+            harness._process_cmdlines = orig_proc_cmdlines
+            os.environ.pop("SWARM_BOSS_LAUNCH_CMD", None)
 
         total = PASSED + len(FAILURES)
         if FAILURES:
