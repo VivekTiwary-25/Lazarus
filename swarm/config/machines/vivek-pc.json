@@ -27,14 +27,14 @@
       "enabled": true
     },
     {
-      "name": "grok",
+      "name": "codex-terra",
       "harness": "omp",
-      "model": "xai-oauth/grok-4.7",
+      "model": "openai-codex/gpt-6.1-terra",
       "profile": null,
-      "usage_provider": "xai-oauth",
-      "usage_match": "SuperGrok",
+      "usage_provider": "openai-codex",
+      "usage_match": "",
       "kinds": [
-        "routine"
+        "hard"
       ],
       "enabled": true
     },
@@ -48,5 +48,8 @@
       "kinds": [],
       "enabled": true
     }
+  ],
+  "boss_capable": [
+    "claude"
   ]
 }
