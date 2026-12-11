@@ -105,15 +105,13 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 34
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 02:01:48)
+- **Epoch:** 35
+- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-12 03:24:57)
 - **Reason:** manual switch via swarm boss
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (3)
-- `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
-- `t261212-0006-b47c` (vivek-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
-- `t261212-0014-67f2` (vivek-pc/codex-luna): Safety P1 Fix (Take 2): Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Verified Gradle Tests
+### Waiting for Review (0)
+- (none)
 
 ### Queued / Running (0)
 - (none)
