@@ -35,6 +35,30 @@ class WordVsrEngineImplTest {
     }
 
     @Test
+    fun clearingSeedsBeforeReenrollmentPreservesLearning() = runTest {
+        val repository = InMemoryPersonalizationRepository()
+        val engine = WordVsrEngineImpl(repository = repository, visualEncoder = MarkerEncoder())
+        engine.initialize(VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY, WORDS)
+        assertEquals("test", engine.pretrainedModelLabel())
+        assertEquals("unavailable", WordVsrEngineImpl(repository).pretrainedModelLabel())
+
+        repeat(5) { WORDS.forEachIndexed { index, word -> engine.enrollSeedClip("vivek", word, clip(index)) } }
+        assertEquals(WORDS.associateWith { 5 }, engine.enrolledWordCounts())
+        engine.commitConfirmation("vivek", "water", emptyList(), null, FloatArray(30 * 128), true)
+
+        repeat(2) {
+            engine.clearSeedExemplars()
+            assertEquals(mapOf("water" to 1), engine.enrolledWordCounts())
+            repeat(5) { WORDS.forEachIndexed { index, word -> engine.enrollSeedClip("vivek", word, clip(index)) } }
+            assertEquals(mapOf("water" to 6, "help" to 5, "yes" to 5), engine.enrolledWordCounts())
+            assertEquals(5, repository.loadExemplars("vivek").count { it.wordId == "water" && it.isSeed })
+            assertEquals(1, engine.getLearningStats("vivek").totalConfirmedWords)
+        }
+        assertTrue(engine.undoLastConfirmation("vivek"))
+        assertEquals(WORDS.associateWith { 5 }, engine.enrolledWordCounts())
+    }
+
+    @Test
     fun confirmationUpdatesClassifierLearningStatsAndLmAndUndoRestoresPriorScores() = runTest {
         val engine = newEngine(MarkerEncoder())
         engine.initialize(VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY, WORDS)
