@@ -62,6 +62,11 @@ Queue (to `utkarsh-pc/utkarsh-neon` or `vivek-pc/codex-sol`, or build directly!)
 
 ---
 
+## 1b. Live Dispatch (20:26, boss utkarsh-pc/claude)
+- Merged: bb92, ccf7, 95a2 (+ review reports 46ad, 372d). In review: 71eb (neon), dc7d (neon), 17df (utkarsh-pc/claude), 14c0 (utkarsh-pc/codex-luna).
+- MainActivity split into 4 NEW-file pieces (no shared files): p1 `LazarusRuntime.kt` (vivek-pc/codex-sol `a24f`), p2 `ui/DiagnosticsHost.kt` (vivek-pc/codex-terra `f749`), p3 `ModeFrameRouter.kt` (vivek-pc/codex-luna `b01a`), p4 `LaunchOptions.kt` (utkarsh-pc/codex-sol `dcd5`). **Final assembly of `MainActivity.kt` only after p1-p4 + 71eb merge** -> `utkarsh-pc/utkarsh-neon`.
+- After assembly: `smoke_e2e_core.py` update (utkarsh-pc/codex-luna), APK build + RMX5108 ONNX bench / 3x smoke / gaze check, then `docs/DEMO_RUNBOOK.md` (after phone test passes).
+
 ## 2. Ready Backlog (For Idle Workers — Keep All Workers Busy!)
 *NOTE: Remember `vivek-pc` Codex quota resets at **20:17 IST** (use them heavily for Kotlin/Gradle tasks!). Use `utkarsh-pc/utkarsh-neon` for UI/integration/code review and `utkarsh-pc/codex-*` for Python/ADB tooling!*
 1. **MainActivity.kt full integration** (after `ccf7` + `71eb` + `95a2` merge) → `utkarsh-pc/utkarsh-neon` or `vivek-pc/codex-sol` (spec in Section 1 Step B above).
