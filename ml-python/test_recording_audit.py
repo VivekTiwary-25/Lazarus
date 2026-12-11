@@ -49,6 +49,24 @@ class RecordingAuditTest(unittest.TestCase):
         self.assertEqual(report["checklist"], [])
         self.assertIn("PASS", output.getvalue())
 
+    def test_omitted_metadata_defaults_are_healthy(self):
+        folder = self.clip("train", "water", "omitted_defaults")
+        path = folder / "meta.json"
+        meta = json.loads(path.read_text(encoding="utf-8"))
+        for field in ("roi_size", "articulatory_dim", "eye_to_mouth_scale_ratio"):
+            del meta[field]
+        path.write_text(json.dumps(meta), encoding="utf-8")
+
+        report = audit.audit(self.root, "vivek", ["water"], min_train=1, min_test=0)
+        self.assertTrue(report["ok"])
+        self.assertEqual(report["invalid_clips"], 0)
+        self.assertEqual(report["counts"]["water"], {"train": 1, "test": 0})
+        self.assertEqual(report["checklist"], [])
+        self.assertEqual(report["total_clips"], 1)
+        self.assertEqual(report["clips"][0]["path"], str(folder))
+        self.assertEqual(report["clips"][0]["flags"], [])
+        self.assertEqual(report["clips"][0]["errors"], [])
+
     def test_bad_clips_do_not_abort_and_do_not_count(self):
         broken = self.clip("train", "water", "broken")
         (broken / "crops96.bin").write_bytes(b"broken")
