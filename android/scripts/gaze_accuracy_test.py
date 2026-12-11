@@ -163,6 +163,15 @@ def _append_diag(diag_path: str | None, lines: Iterable[str]) -> None:
             handle.write(line if line.endswith("\n") else line + "\n")
 
 
+def _dump_diag(options: argparse.Namespace) -> None:
+    result = subprocess.run(
+        build_adb_command("logcat", "-d", "-s", "LAZARUS_GAZE_DIAG:I",
+                          "LAZARUS_GAZE:I", **_adb_options(options)),
+        check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    _append_diag(getattr(options, "diag_log", None), result.stdout.splitlines(keepends=True))
+
+
 def _trigger_force_calibration(options: argparse.Namespace) -> None:
     subprocess.run(
         build_adb_command(
@@ -175,14 +184,15 @@ def _trigger_force_calibration(options: argparse.Namespace) -> None:
     )
     print(
         "Fresh 5-second gaze calibration launched on the phone.\n"
-        "Complete CENTRE -> LEFT -> RIGHT calibration, switch to Emergency (or Word) mode, then press Enter.",
+        "Complete CENTRE -> LEFT -> RIGHT calibration, then press Enter.",
         flush=True,
     )
-    input("Press Enter once calibration is complete and gaze targets are visible... ")
+    input("Press Enter once calibration is complete... ")
 
 
 def _run_picks(options: argparse.Namespace) -> dict[str, Any]:
     targets = generate_targets(options.trials, options.seed)
+    _dump_diag(options)
     subprocess.run(build_adb_command("logcat", "-c", **_adb_options(options)), check=True)
     process = _start_logcat(options)
     reader = _LogcatReader(process)
@@ -216,6 +226,7 @@ def _run_picks(options: argparse.Namespace) -> dict[str, Any]:
 
 
 def _run_midas(options: argparse.Namespace) -> dict[str, Any]:
+    _dump_diag(options)
     subprocess.run(build_adb_command("logcat", "-c", **_adb_options(options)), check=True)
     process = _start_logcat(options)
     reader = _LogcatReader(process)
@@ -300,6 +311,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--diag-log", help="Optional path to append raw LAZARUS_GAZE and LAZARUS_GAZE_DIAG lines")
     parser.add_argument("--force-calib", action="store_true",
                         help="Restart the app with --ez force_calib true and wait for fresh calibration before testing")
+    parser.add_argument("--auto-emergency", action=argparse.BooleanOptionalAction, default=True,
+                        help="Launch Emergency mode for live tests (default: enabled)")
     options = parser.parse_args(argv)
     try:
         if options.mode == "offline-parse":
@@ -320,6 +333,22 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error(f"unsupported device model {model!r}; expected RMX3392 or RMX5108")
             if options.force_calib:
                 _trigger_force_calibration(options)
+                _dump_diag(options)
+            if options.auto_emergency:
+                subprocess.run(
+                    build_adb_command(
+                        "shell", "am", "start", "-W", "-S", "-n",
+                        "com.lazarus.app/.MainActivity", "--es", "start_mode", "emergency",
+                        **_adb_options(options),
+                    ),
+                    check=True,
+                )
+                print("Gaze-test target: Emergency mode's Hands-Free Gaze bar "
+                      "(LEFT, CENTER, RIGHT, UP_RETRY).", flush=True)
+            else:
+                print("Gaze-test target: switch to the Emergency tab's Hands-Free Gaze bar, "
+                      "or mouth a word in Word Mode and wait for the three candidate cards.",
+                      flush=True)
             picks = _run_picks(options) if options.mode in ("picks", "both") else None
             midas = _run_midas(options) if options.mode in ("midas", "both") else None
             report = _report(options.mode, picks, midas)

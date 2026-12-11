@@ -1,5 +1,12 @@
 import io
 import unittest
+import tempfile
+from argparse import Namespace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from android.scripts import gaze_accuracy_test as gaze
 
 from android.scripts.gaze_accuracy_test import (
     _LogcatReader,
@@ -71,6 +78,93 @@ I/LAZARUS_GAZE: confirm zone=RIGHT elapsedMs=200 centerArmed=true
                           "logcat", "-c"],
                          build_adb_command("logcat", "-c", adb_host="127.0.0.1",
                                            adb_port=5037, serial="device"))
+
+    def test_each_clear_dumps_and_appends_existing_diagnostics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "diag.log"
+            path.write_text("existing\n", encoding="utf-8")
+            options = Namespace(adb_host="host", adb_port=5037, serial="device",
+                                diag_log=str(path), trials=1, seed=42, duration_sec=1)
+            commands = []
+            def run(command, **kwargs):
+                commands.append(command)
+                if "-d" in command:
+                    return SimpleNamespace(stdout="I/LAZARUS_GAZE_DIAG: calib center=0.1\n"
+                                                 "I/LAZARUS_GAZE: earlier\n")
+                self.assertIn("calib center=0.1", path.read_text(encoding="utf-8"))
+                return SimpleNamespace()
+
+            process = unittest.mock.Mock()
+            with patch.object(gaze.subprocess, "run", side_effect=run), \
+                 patch.object(gaze, "_start_logcat", return_value=process), \
+                 patch.object(gaze, "generate_targets", return_value=[]), \
+                 patch.object(gaze, "_LogcatReader"):
+                gaze._run_picks(options)
+                with patch.object(gaze.time, "monotonic", side_effect=[0, 2]):
+                    gaze._run_midas(options)
+
+            prefix = ["adb", "-H", "host", "-P", "5037", "-s", "device", "logcat"]
+            self.assertEqual([
+                prefix + ["-d", "-s", "LAZARUS_GAZE_DIAG:I", "LAZARUS_GAZE:I"],
+                prefix + ["-c"],
+                prefix + ["-d", "-s", "LAZARUS_GAZE_DIAG:I", "LAZARUS_GAZE:I"],
+                prefix + ["-c"],
+            ], commands)
+            self.assertEqual("existing\n" + (
+                "I/LAZARUS_GAZE_DIAG: calib center=0.1\nI/LAZARUS_GAZE: earlier\n"
+            ) * 2, path.read_text(encoding="utf-8"))
+
+    def test_live_modes_launch_emergency_after_calibration_or_skip_when_disabled(self):
+        for mode in ("picks", "both", "midas"):
+            for auto in (True, False):
+                with self.subTest(mode=mode, auto=auto):
+                    calls = []
+                    def run(command, **kwargs):
+                        calls.append(command)
+                        return SimpleNamespace(stdout="RMX3392")
+                    def calibration(options):
+                        calls.append("calibration")
+                    def dump(options):
+                        calls.append("dump")
+                    def picks(options):
+                        calls.append("picks")
+                        return {}
+                    def midas(options):
+                        calls.append("midas")
+                        return {}
+                    args = ["--mode", mode, "--force-calib",
+                            "--auto-emergency" if auto else "--no-auto-emergency"]
+                    with patch.object(gaze.subprocess, "run", side_effect=run), \
+                         patch.object(gaze, "_trigger_force_calibration", side_effect=calibration), \
+                         patch.object(gaze, "_dump_diag", side_effect=dump), \
+                         patch.object(gaze, "_run_picks", side_effect=picks), \
+                         patch.object(gaze, "_run_midas", side_effect=midas), \
+                         patch("builtins.print") as printed:
+                        self.assertEqual(0, gaze.main(args))
+                    launch = ["adb", "shell", "am", "start", "-W", "-S", "-n",
+                              "com.lazarus.app/.MainActivity", "--es", "start_mode", "emergency"]
+                    self.assertLess(calls.index("calibration"), calls.index("dump"))
+                    first_test = "midas" if mode == "midas" else "picks"
+                    if auto:
+                        self.assertLess(calls.index("dump"), calls.index(launch))
+                        self.assertLess(calls.index(launch), calls.index(first_test))
+                    else:
+                        self.assertNotIn(launch, calls)
+                    self.assertIn("Hands-Free Gaze bar", str(printed.call_args_list))
+
+    def test_emergency_launch_is_default_and_offline_never_launches(self):
+        with patch.object(gaze.subprocess, "run", return_value=SimpleNamespace(stdout="RMX3392")) as run, \
+             patch.object(gaze, "_run_picks", return_value={}):
+            self.assertEqual(0, gaze.main(["--mode", "picks"]))
+        self.assertTrue(any("--es" in call.args[0] and "emergency" in call.args[0]
+                            for call in run.call_args_list))
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "log.txt"
+            log.write_text("", encoding="utf-8")
+            with patch.object(gaze.subprocess, "run") as run:
+                self.assertEqual(0, gaze.main(["--mode", "offline-parse", "--logcat", str(log),
+                                              "--targets", "LEFT"]))
+                run.assert_not_called()
 
 
 if __name__ == "__main__":
