@@ -4,7 +4,8 @@ param(
     [string]$Serial = 'EILZRCFQLZIZ6H6P',
     [string]$User = 'vivek',
     [string]$OnnxPath,
-    [string]$OutDir = (Join-Path $env:TEMP ("lazarus-eval-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss')))
+    [string]$OutDir = (Join-Path $env:TEMP ("lazarus-eval-{0}" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))),
+    [switch]$RunMagnetEval
 )
 
 Set-StrictMode -Version Latest
@@ -31,6 +32,13 @@ while ($null -ne $ancestor) {
     }
     $ancestor = $ancestor.Parent
 }
+$reportNames = @('audit.json', 'eval_report.json', 'sentence_lm_eval.json', 'sentence_lm_eval.md')
+if ($RunMagnetEval) { $reportNames += @('magnet_eval.json', 'magnet_eval.md') }
+foreach ($name in $reportNames) {
+    if (Test-Path -LiteralPath (Join-Path $out $name)) {
+        throw "Report destination already exists: $(Join-Path $out $name)"
+    }
+}
 New-Item -ItemType Directory -Path $out -Force | Out-Null
 $destination = Join-Path $out $User
 if (Test-Path -LiteralPath $destination) {
@@ -39,9 +47,30 @@ if (Test-Path -LiteralPath $destination) {
 $remote = "/sdcard/Android/data/com.lazarus.app/files/recordings/$User"
 & adb -s $Serial pull $remote $destination
 if ($LASTEXITCODE -ne 0) { throw "adb pull failed with exit code $LASTEXITCODE" }
+$auditArgs = @((Join-Path $repo 'ml-python/recording_audit.py'), '--recordings', $out, '--user', $User,
+    '--out-json', (Join-Path $out 'audit.json'))
+& python @auditArgs
+if ($LASTEXITCODE -ne 0) { Write-Warning "Recording audit reported issues (exit code $LASTEXITCODE); continuing evaluation." }
 $evalScript = Join-Path $repo 'ml-python/eval_suite.py'
 $evalArgs = @($evalScript, '--recordings', $out, '--user', $User, '--out', (Join-Path $out 'eval_report.json'))
 if (-not [string]::IsNullOrWhiteSpace($OnnxPath)) { $evalArgs += @('--onnx', $OnnxPath) }
 & python @evalArgs
 if ($LASTEXITCODE -ne 0) { throw "Evaluation failed with exit code $LASTEXITCODE" }
+$sentenceArgs = @((Join-Path $repo 'ml-python/sentence_lm_eval.py'), '--recordings', $out, '--user', $User,
+    '--out-json', (Join-Path $out 'sentence_lm_eval.json'), '--out-md', (Join-Path $out 'sentence_lm_eval.md'))
+if (-not [string]::IsNullOrWhiteSpace($OnnxPath)) { $sentenceArgs += @('--onnx', $OnnxPath) }
+& python @sentenceArgs
+if ($LASTEXITCODE -ne 0) { throw "Sentence evaluation failed with exit code $LASTEXITCODE" }
+if ($RunMagnetEval) {
+    $magnetScript = Join-Path $repo 'ml-python/magnet_word_eval.py'
+    if (Test-Path -LiteralPath $magnetScript -PathType Leaf) {
+        $magnetArgs = @($magnetScript, '--recordings', $out, '--user', $User,
+            '--out-json', (Join-Path $out 'magnet_eval.json'), '--out-md', (Join-Path $out 'magnet_eval.md'))
+        if (-not [string]::IsNullOrWhiteSpace($OnnxPath)) { $magnetArgs += @('--onnx', $OnnxPath) }
+        & python @magnetArgs
+        if ($LASTEXITCODE -ne 0) { throw "Magnet evaluation failed with exit code $LASTEXITCODE" }
+    } else {
+        Write-Warning "Magnet evaluation requested but script not found: $magnetScript"
+    }
+}
 Write-Host "Report: $(Join-Path $out 'eval_report.json')"
