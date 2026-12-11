@@ -60,8 +60,8 @@
 | MediaPipe FaceLandmarker GPU throughput | **`24.9–27 fps`** (`22–27 ms` med, `34–35 ms` p90) | Live front cam, `480×640` upright, `RMX3392` |
 | Built-sentence offline Android TTS (`"I need water"`) | **`145 ms`** to `onStart`, `0` errors | `en-IN` offline on `RMX3392` |
 | Bundled EN/HI/KN offline Emergency WAVs | **`0` errors** across EN/HI/KN `P02` | 24 bundled Piper/MMS WAVs via `AudioTrack` |
-| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T)** | **Median `317.3 ms`**, Mean `321.5 ms`, P90 `394.6 ms` | `min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000` (20 runs; above `<250 ms` target) |
-| **ONNX INT8 Encoder (XNNPACK EP)** | **PENDING** | Merged; awaiting re-benchmark on `RMX3392` after rebuild |
+| **ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, CPU EP 4T — default)** | **Median `317.3 ms`**, Mean `321.5 ms`, P90 `394.6 ms` | `min 213.1 ms`, `max 456.0 ms`, `dim=768`, `norm=1.000000` (`run_onnx_bench_adb.py`, 20 runs on `RMX3392`; above `<250 ms` target) |
+| ONNX INT8 Encoder (`vsr_encoder_int8.onnx`, XNNPACK EP 4T — tested & rejected) | Median `413.2 ms`, Mean `426.6 ms`, P90 `513.0 ms` (`+95.9 ms` slower on QLinear/ConvInteger INT8 ops) | `run_onnx_bench_adb.py`, 20 runs on `RMX3392` — reverted default to CPU EP (`useXnnpack=false`) |
 | **Live Gaze 30-pick & 2-min 0-FP Midas check** | **PENDING** | Awaiting Vivek live run on `RMX3392` (`:core-gaze:test` = 34/34 JVM PASS only) |
 | **Finish Line 3× Consecutive Airplane Mode Run** | **PENDING** | Gates 1–8 on `RMX3392` before tagging `v1.0-core-demo` |
 
@@ -80,7 +80,7 @@ Front Cam (CameraX 480x640) ─► [:core-vision] MediaPipe FaceLandmarker GPU (
           ▼ (LISTENING_LIPS / CAPTURING_WORD — strictly disjoint)           ▼ (GAZE_CONFIRMING)
 [:core-vsr] Hybrid 80/20 Classifier                               [:core-gaze] GazeSelectorImpl
   • Engine A: 768-D INT8 ONNX visual encoder (T=29, 88x88,          • 5s calib + blink gate
-    317.3 ms median CPU EP 4T; optional XNNPACK EP)                 • L/C/R/Up dwell (750 ms)
+    317.3 ms median CPU EP 4T; XNNPACK tested & rejected)           • L/C/R/Up dwell (750 ms)
   • Engine B: 128-D Sakoe-Chiba articulatory DTW (T=30)             • Centre Re-Arm (900 ms settle /
   • OovRejectionGate (calibrated on 321 real clips)                   glance-away arming) + Speak chip
   • Room local DB (LazarusDatabase + atomic Undo)                   └──────────────┬───────────────┘
@@ -97,6 +97,6 @@ Front Cam (CameraX 480x640) ─► [:core-vision] MediaPipe FaceLandmarker GPU (
 
 - [ ] **Zero banned hype words:** Never make primacy claims (*"world's #1"*), *"brand-new invention"* claims, or *"game-changing leap"* claims. If asked about prior work: *"Yes, the pieces exist in labs or expensive hardware; we integrated them into one offline Android workflow."*
 - [ ] **Explicit medical disclaimer:** Always state clearly: **prototype tested on healthy volunteers — NOT a cleared medical device**, not validated on patients, and not for clinical use.
-- [ ] **Zero fabricated numbers:** Quote only `BUILD_LOG.md` numbers with exact sample counts (`81` Test / `50` Core-25 / `264` seed combos / `20` ONNX runs). Explicitly call out **PENDING** live `RMX3392` gates (Live Gaze 30-pick + 2-min Midas, XNNPACK EP benchmark, 3× Airplane Mode Finish Line) and never cite JVM unit tests or `RMX5108` rehearsals as live phone accuracy.
-- [ ] **Honest on limits:** Top-1 isolated accuracy is modest (`39.5%` on 40 words, `54.0%` on `Core-25`) — that is why the workflow centers on **Top-3 gaze confirmation + ICU N-gram LM (`87.2%` word Top-3 on canonical ICU seeds)**. CPU ONNX latency (`317.3 ms` median) is above our `<250 ms` target and XNNPACK is pending re-test.
+- [ ] **Zero fabricated numbers:** Quote only `BUILD_LOG.md` numbers with exact sample counts (`81` Test / `50` Core-25 / `264` seed combos / `20` ONNX runs). Explicitly call out **PENDING** live `RMX3392` gates (Live Gaze 30-pick + 2-min Midas, 3× Airplane Mode Finish Line) and never cite JVM unit tests or `RMX5108` rehearsals as live phone accuracy.
+- [ ] **Honest on limits:** Top-1 isolated accuracy is modest (`39.5%` on 40 words, `54.0%` on `Core-25`) — that is why the workflow centers on **Top-3 gaze confirmation + ICU N-gram LM (`87.2%` word Top-3 on canonical ICU seeds)**. CPU ONNX latency (`317.3 ms` median, `321.5 ms` mean, `394.6 ms` p90 on 4T default) is above our `<250 ms` target; XNNPACK EP (4T) was tested on `RMX3392` and rejected (`413.2 ms` median, `426.6 ms` mean, `513.0 ms` p90; `+95.9 ms` slower on QLinear/ConvInteger INT8 ops), so default remains CPU EP (`useXnnpack=false`).
 - [ ] **Safety layers:** Disjoint FSM (`LISTENING_LIPS` vs `GAZE_CONFIRMING`), **Centre Re-Arm (`900 ms`)**, blink gate, and **no auto-speak in Word Mode** (explicit Speak tap/chip only; Emergency cards speak immediately by design).
