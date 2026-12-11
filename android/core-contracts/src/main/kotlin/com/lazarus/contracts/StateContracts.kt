@@ -1,8 +1,8 @@
-// DRAFT — needs Vivek's approval
-// Synthesized from docs/engineering/01_Architecture_and_Tech_Decisions.md (§5),
-// 05_Interface_Contracts_and_Repo_Blueprint.md (§1, §4),
-// 06_Parallel_Execution_and_Hackathon_Plan.md (§1, §4),
-// and agents/AGENT_D_UI_Compose_TTS_Phrases_and_USB.md (§3).
+// Approved by Vivek on Dec 11, 2026:
+// - Top-1 in Centre card (index 0), Top-2 Left (index 1), Top-3 Right (index 2), Look Up = Retry.
+// - Emergency phrase card speaks on single tap/dwell; red SOS bar opens Emergency menu.
+// - Word Mode speaks ONLY on explicit Speak tap or hands-free gaze Speak chip (never auto-speaks).
+// - Visual embeddings are 768-D (snv1x_dsmstcn3x).
 package com.lazarus.contracts
 
 /**

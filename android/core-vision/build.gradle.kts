@@ -33,10 +33,10 @@ dependencies {
     implementation(project(":core-contracts"))
     implementation(libs.kotlinx.coroutines.android)
 
-    implementation(libs.androidx.camera.core)
-    implementation(libs.androidx.camera.camera2)
-    implementation(libs.androidx.camera.lifecycle)
-    implementation(libs.androidx.camera.view)
+    api(libs.androidx.camera.core)
+    api(libs.androidx.camera.camera2)
+    api(libs.androidx.camera.lifecycle)
+    api(libs.androidx.camera.view)
 
     implementation(libs.mediapipe.tasks.vision)
 
