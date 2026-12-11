@@ -64,8 +64,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -153,7 +156,7 @@ fun HeroTop3CandidateRow(
 
     LaunchedEffect(pulseToken) {
         if (pulsedCandidateIndex != null) {
-            delay(85L)
+            delay(190L)
             pulsedCandidateIndex = null
         }
     }
@@ -248,7 +251,8 @@ fun HeroTop3CandidateRow(
                                     Text(
                                         text = "Hold or glance to arm",
                                         color = LazarusColors.PrimaryText,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         textAlign = TextAlign.Center,
                                         maxLines = 2,
@@ -273,8 +277,10 @@ fun HeroTop3CandidateRow(
                                     Text(
                                         text = "Armed",
                                         color = LazarusColors.StatusLockedText,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                 }
                             }
@@ -452,7 +458,7 @@ fun HeroSentenceBar(
         color = LazarusColors.SolidPanel,
         border = BorderStroke(1.dp, LazarusColors.Border),
         tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
+        shadowElevation = 2.dp,
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -608,6 +614,10 @@ fun HeroSentenceBar(
             if (hasSentence) {
                 Surface(
                     onClick = onSpeakTap,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = "Look up to speak"
+                        role = Role.Button
+                    },
                     shape = RoundedCornerShape(14.dp),
                     color = LazarusColors.ClayCardTop1,
                     border = BorderStroke(1.dp, LazarusColors.FocusRing),
@@ -642,7 +652,8 @@ fun HeroSentenceBar(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(6.dp)
-                                .clip(CircleShape),
+                                .clip(CircleShape)
+                                .clearAndSetSemantics {},
                             color = LazarusColors.FocusRing,
                             trackColor = LazarusColors.SolidPanel,
                         )
@@ -744,7 +755,7 @@ fun LearningLipsMeterCard(stats: LearningMeterStats, modifier: Modifier = Modifi
             color = LazarusColors.SolidPanel,
             border = BorderStroke(1.dp + (1.5f * glowAmount).dp, animatedBorderColor),
             tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
+            shadowElevation = 2.dp,
         ) {
             Box(
                 modifier = Modifier

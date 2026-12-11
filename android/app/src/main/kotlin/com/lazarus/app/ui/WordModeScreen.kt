@@ -168,8 +168,10 @@ fun WordModeScreen(
                                     visionStats.medianLatencyMs,
                                 ),
                                 color = LazarusColors.PrimaryText,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(LazarusColors.SolidPanel)
@@ -200,7 +202,7 @@ fun WordModeScreen(
                             Text(
                                 text = "Save Crop",
                                 color = LazarusColors.PrimaryText,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 softWrap = false,
@@ -256,7 +258,7 @@ fun WordModeScreen(
                                     else -> "VAD %.3f · ${visionDebug.vadStatus}".format(energy)
                                 },
                                 color = statusFg,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -267,7 +269,7 @@ fun WordModeScreen(
                             Text(
                                 text = note,
                                 color = statusFg,
-                                fontSize = 10.sp,
+                                fontSize = 12.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -329,7 +331,7 @@ fun WordModeScreen(
             ) {
                 Row(
                     modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val trackingReady = lipsOk && eyesOk
@@ -342,8 +344,8 @@ fun WordModeScreen(
                                 if (trackingReady) LazarusColors.MintBorder else LazarusColors.Border,
                                 CircleShape,
                             )
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -359,7 +361,7 @@ fun WordModeScreen(
                         Text(
                             text = if (lipsOk) "Lips ✓" else "Lips ·",
                             color = if (lipsOk) LazarusColors.StatusLockedText else LazarusColors.SecondaryText,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
@@ -367,7 +369,7 @@ fun WordModeScreen(
                         Text(
                             text = if (eyesOk) "Eyes ✓" else "Eyes ·",
                             color = if (eyesOk) LazarusColors.StatusLockedText else LazarusColors.SecondaryText,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
@@ -413,9 +415,9 @@ fun WordModeScreen(
                                     )
                                 }
                             }
-                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                            .padding(horizontal = 6.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(
                             imageVector = if (visionDebug.isCapturing) {
@@ -430,7 +432,7 @@ fun WordModeScreen(
                         Text(
                             text = if (visionDebug.isCapturing) "Capturing…" else "Hold Mouth",
                             color = holdFg,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             softWrap = false,
