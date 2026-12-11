@@ -69,6 +69,8 @@ internal fun enrollButtonLabel(isEnrolling: Boolean): String =
 internal fun benchmarkButtonLabel(isBenchmarking: Boolean): String =
     if (isBenchmarking) "Running Benchmark…" else "Run ONNX Benchmark (20×)"
 
+internal const val GAZE_PRACTICE_BUTTON_LABEL = "Gaze Practice (20 trials + 60s)"
+
 private fun latencyText(latencyMs: Long?): String = latencyMs?.let { "$it ms" } ?: "—"
 
 fun formatDiagnosticsReport(state: DemoDiagnosticsUiState): String = buildString {
@@ -95,6 +97,7 @@ fun DemoDiagnosticsSheet(
     onBenchmark: () -> Unit,
     onRecalibrateGaze: () -> Unit,
     onClearSentence: () -> Unit,
+    onOpenGazePractice: () -> Unit = {},
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = LazarusColors.Surface) {
         Column(
@@ -162,6 +165,11 @@ fun DemoDiagnosticsSheet(
                 onClick = onRecalibrateGaze,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Recalibrate gaze" },
             ) { Text("Recalibrate Gaze (5s)") }
+            Button(
+                onClick = onOpenGazePractice,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Open gaze practice" },
+                colors = ButtonDefaults.buttonColors(containerColor = LazarusColors.Teal, contentColor = LazarusColors.Navy),
+            ) { Text(GAZE_PRACTICE_BUTTON_LABEL) }
             OutlinedButton(
                 onClick = onClearSentence,
                 modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Clear sentence" },

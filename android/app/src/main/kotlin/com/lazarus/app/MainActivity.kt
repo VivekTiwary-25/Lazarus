@@ -41,6 +41,8 @@ import com.lazarus.app.data.RecordingSplit
 import com.lazarus.app.data.VocabRepository
 import com.lazarus.app.speech.OfflineTtsManager
 import com.lazarus.app.ui.EmergencyMenuScreen
+import com.lazarus.app.ui.GazePracticeScreen
+import com.lazarus.app.ui.GazePracticeSession
 import com.lazarus.app.ui.RecorderScreen
 import com.lazarus.app.ui.VisionDebugSummary
 import com.lazarus.app.ui.WordModeScreen
@@ -71,6 +73,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : ComponentActivity() {
     private lateinit var ttsManager: OfflineTtsManager
@@ -116,6 +119,9 @@ private fun LazarusRoot(
     var activeLocale by remember { mutableStateOf(SupportedLocale.EN_IN) }
     var vocabPreset by remember { mutableStateOf(VocabPreset.CORE_40) }
     var showDiagnostics by remember { mutableStateOf(false) }
+    var practiceSession by remember { mutableStateOf<GazePracticeSession?>(null) }
+    // Camera callbacks are captured once; read the live practice session through this ref.
+    val practiceRef = remember { AtomicReference<GazePracticeSession?>(null) }
     var startupBenchSummary by remember { mutableStateOf<String?>(null) }
 
     val ttsStatus by ttsManager.status.collectAsState()
@@ -253,10 +259,14 @@ private fun LazarusRoot(
         )
     }
 
-    LaunchedEffect(activeMode, showDiagnostics) {
+    LaunchedEffect(activeMode, showDiagnostics, practiceSession) {
         showDiagnosticsRef.value = showDiagnostics
+        practiceRef.set(practiceSession)
         frameRouter.setMode(activeMode)
-        runtime.emergencyGazeDriver.setActive(activeMode == LazarusMode.EMERGENCY_MENU && !showDiagnostics)
+        // Normal Word/Emergency gaze routing is paused while the practice overlay is open.
+        runtime.emergencyGazeDriver.setActive(
+            activeMode == LazarusMode.EMERGENCY_MENU && !showDiagnostics && practiceSession == null,
+        )
         runtime.controller.onEvent(LazarusEvent.ModeChanged(activeMode))
     }
 
@@ -265,6 +275,11 @@ private fun LazarusRoot(
     LaunchedEffect(runtimeEnrolledCounts) {
         localEnrolledCounts = runtimeEnrolledCounts
     }
+
+    fun newPracticeSession() = GazePracticeSession(
+        profile = runtime.gazeSelector.getCalibrationProfile(),
+        onSpeakPrompt = { prompt -> ttsManager.speakConfirmed(text = prompt, locale = SupportedLocale.EN_IN) },
+    )
 
     val diagnosticsCoordinator = remember(runtime) {
         DiagnosticsCoordinator(
@@ -318,6 +333,12 @@ private fun LazarusRoot(
             onClearSentence = {
                 runtime.controller.clearSentence()
             },
+            onOpenGazePractice = {
+                showDiagnostics = false
+                val session = newPracticeSession()
+                practiceRef.set(session)
+                practiceSession = session
+            },
         )
     }
     val diagCoordState by diagnosticsCoordinator.state.collectAsState()
@@ -364,7 +385,10 @@ private fun LazarusRoot(
                 context = context,
                 onTelemetry = { frame ->
                     telemetryFlow.value = frame
-                    if (!showDiagnosticsRef.value) {
+                    val practice = practiceRef.get()
+                    if (practice != null) {
+                        practice.onTelemetry(frame)
+                    } else if (!showDiagnosticsRef.value) {
                         val lipVadEnabled = runtime.controller.uiState.value.fsmState.isLipVadEnabled
                         frameRouter.onFrame(frame, lipVadEnabled = lipVadEnabled)
                     }
@@ -393,7 +417,37 @@ private fun LazarusRoot(
         }
     }
 
-    Column(
+    val activePractice = practiceSession
+    if (activePractice != null) {
+        // Practice owns the only FrontCameraView while open (normal screens are not composed).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(LazarusColors.Surface)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            GazePracticeScreen(
+                session = activePractice,
+                saveDir = context.getExternalFilesDir(null) ?: context.filesDir,
+                cameraGranted = cameraGranted,
+                onCameraImage = { proxy ->
+                    val engine = faceEngine
+                    if (engine != null) engine.submit(proxy) else proxy.close()
+                },
+                onRunAgain = {
+                    val next = newPracticeSession()
+                    practiceRef.set(next)
+                    practiceSession = next
+                },
+                onClose = {
+                    ttsManager.stop()
+                    practiceRef.set(null)
+                    practiceSession = null
+                },
+            )
+        }
+    } else Column(
         modifier = Modifier
             .fillMaxSize()
             .background(LazarusColors.Surface)
@@ -497,7 +551,7 @@ private fun LazarusRoot(
     }
 
     DiagnosticsHost(
-        visible = showDiagnostics,
+        visible = showDiagnostics && practiceSession == null,
         state = diagnosticsUiState,
         actions = diagnosticsCoordinator,
         onDismiss = { showDiagnostics = false },
