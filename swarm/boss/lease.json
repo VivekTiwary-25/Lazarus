@@ -1,0 +1,10 @@
+{
+  "epoch": 1,
+  "boss": "vivek-pc/claude",
+  "backup_order": [
+    "vivek-pc/claude"
+  ],
+  "since": 1796964800.7291892,
+  "switched_by": "default",
+  "reason": "backup order updated"
+}

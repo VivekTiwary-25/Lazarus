@@ -1,10 +1,9 @@
 {
   "boss": {
     "machine": "vivek-pc",
-    "agent": "opus",
+    "agent": "claude",
     "backup_order": [
-      "vivek-pc/opus",
-      "vivek-pc/vachana-claude"
+      "vivek-pc/claude"
     ],
     "note": "Primary boss + ordered backup bosses. Managed deterministically via swarm/boss/lease.json."
   },
