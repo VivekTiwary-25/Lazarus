@@ -26,6 +26,7 @@ interface DiagnosticsActions {
     fun runOnnxBenchmark()
     fun recalibrateGaze()
     fun clearSentence()
+    fun openGazePractice() {}
 }
 
 /** The supplied scope owns these jobs. Inject the disk enroller and asset benchmark at integration. */
@@ -39,6 +40,7 @@ class DiagnosticsCoordinator(
     private val onClearSentence: () -> Unit,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     initialState: DemoDiagnosticsUiState = DemoDiagnosticsUiState(),
+    private val onOpenGazePractice: () -> Unit = {},
 ) : DiagnosticsActions {
     private val mutableState = MutableStateFlow(initialState)
     val state: StateFlow<DemoDiagnosticsUiState> = mutableState.asStateFlow()
@@ -47,6 +49,7 @@ class DiagnosticsCoordinator(
     override fun setVocabPreset(preset: VocabPreset) = onVocabPresetSelected(preset)
     override fun recalibrateGaze() = onRecalibrateGaze()
     override fun clearSentence() = onClearSentence()
+    override fun openGazePractice() = onOpenGazePractice()
 
     override fun enrollRecordedClips() {
         synchronized(this) {
@@ -109,6 +112,7 @@ fun DiagnosticsHost(
             onBenchmark = actions::runOnnxBenchmark,
             onRecalibrateGaze = actions::recalibrateGaze,
             onClearSentence = actions::clearSentence,
+            onOpenGazePractice = actions::openGazePractice,
         )
     }
 }
