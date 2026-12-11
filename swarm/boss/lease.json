@@ -3,7 +3,6 @@
   "boss": "vivek-pc/neon",
   "backup_order": [
     "vivek-pc/neon",
-    "vivek-pc/claude",
     "utkarsh-pc/claude",
     "utkarsh-pc/codex-sol"
   ],
