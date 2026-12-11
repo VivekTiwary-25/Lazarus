@@ -21,6 +21,8 @@ interface VisualEmbeddingExtractor {
 }
 
 object OnnxVisualPreprocessor {
+    // Legacy fixed mean retained for compatibility; packTensor subtracts the clip mean
+    // for venue lighting invariance.
     const val MEAN = 0.421f
     const val STD = 0.165f
     const val INPUT_NAME = "video"
@@ -41,13 +43,24 @@ object OnnxVisualPreprocessor {
         require(mouthCrops96.isNotEmpty()) { "At least one mouth crop is required" }
         require(mouthCrops96.all { it.size == size * size }) { "Each mouth crop must be 96x96" }
         val offset = (size - cropSize) / 2
-        val tensor = FloatArray(VsrDimensions.VISUAL_FRAMES * cropSize * cropSize)
-        var out = 0
-        for (frame in sampleFrameIndices(mouthCrops96.size)) {
+        val sampledFrames = sampleFrameIndices(mouthCrops96.size)
+        var pixelSum = 0.0
+        for (frame in sampledFrames) {
             val crop = mouthCrops96[frame]
             for (y in offset until offset + cropSize) {
                 for (x in offset until offset + cropSize) {
-                    tensor[out++] = ((crop[y * size + x].toInt() and 0xff) / 255f - MEAN) / STD
+                    pixelSum += crop[y * size + x].toInt() and 0xff
+                }
+            }
+        }
+        val clipMean = (pixelSum / (VsrDimensions.VISUAL_FRAMES.toDouble() * cropSize * cropSize * 255.0)).toFloat()
+        val tensor = FloatArray(VsrDimensions.VISUAL_FRAMES * cropSize * cropSize)
+        var out = 0
+        for (frame in sampledFrames) {
+            val crop = mouthCrops96[frame]
+            for (y in offset until offset + cropSize) {
+                for (x in offset until offset + cropSize) {
+                    tensor[out++] = ((crop[y * size + x].toInt() and 0xff) / 255f - clipMean) / STD
                 }
             }
         }
