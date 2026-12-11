@@ -1,7 +1,7 @@
 package com.lazarus.app.ui
 
+import android.content.Intent
 import androidx.camera.core.ImageProxy
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,15 +17,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Emergency
-import androidx.compose.material.icons.rounded.RemoveRedEye
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -34,24 +32,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lazarus.app.MainActivity
 import com.lazarus.app.data.VocabRepository
 import com.lazarus.app.ui.components.FaceOverlayCanvas
 import com.lazarus.app.ui.components.FrontCameraView
 import com.lazarus.app.ui.components.LocaleSelectorPill
+import com.lazarus.app.ui.components.GazeCalibrationOverlay
+import com.lazarus.app.ui.components.HeroSentenceBar
+import com.lazarus.app.ui.components.HeroTop3CandidateRow
+import com.lazarus.app.ui.components.LearningLipsMeterCard
+import com.lazarus.app.ui.components.NotSureRejectionBanner
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.FrameTelemetry
+import com.lazarus.contracts.LazarusFsmState
+import com.lazarus.contracts.LazarusUiState
+import com.lazarus.contracts.LearningMeterStats
 import com.lazarus.contracts.SupportedLocale
 import com.lazarus.vision.VisionStats
 
@@ -64,29 +71,32 @@ data class VisionDebugSummary(
 
 @Composable
 fun WordModeScreen(
+    uiState: LazarusUiState,
+    speakChipGazeProgress: Float,
     cameraGranted: Boolean,
     telemetry: FrameTelemetry?,
     visionStats: VisionStats,
     visionDebug: VisionDebugSummary,
-    locale: SupportedLocale,
-    sentenceWords: List<String>,
-    candidates: List<String>,
-    learnedCount: Int,
+    enrolledWordsCount: Int,
     onRequestCameraPermission: () -> Unit,
     onCameraImage: (ImageProxy) -> Unit,
     onSaveDebugCrops: () -> Unit,
     onManualHoldStart: () -> Unit,
     onManualHoldEnd: () -> Unit,
     onLocaleSelected: (SupportedLocale) -> Unit,
-    onCandidateConfirmed: (String) -> Unit,
+    onCandidateTapped: (candidateIndex: Int) -> Unit,
+    onRetryTapped: () -> Unit,
+    onDismissNotSure: () -> Unit,
+    onSkipCalibration: () -> Unit,
     onUndo: () -> Unit,
-    onSpeakConfirmed: (String) -> Unit,
+    onSpeakTap: () -> Unit,
     onOpenSosMenu: () -> Unit,
+    onOpenRecorder: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val spokenSentence = VocabRepository.formatSentenceForLocale(sentenceWords, locale)
-    val lipsOk = telemetry?.lipsTracked == true
-    val eyesOk = telemetry?.eyesTracked == true
+    val lipsOk = uiState.lipsTracked
+    val eyesOk = uiState.eyesTracked
+    val isGazeConfirming = uiState.fsmState == LazarusFsmState.GAZE_CONFIRMING
     val frameAspect = if (visionStats.analysisWidth > 0 && visionStats.analysisHeight > 0) {
         visionStats.analysisWidth.toFloat() / visionStats.analysisHeight.toFloat()
     } else {
@@ -226,6 +236,14 @@ fun WordModeScreen(
                     }
                 }
             }
+            if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
+                GazeCalibrationOverlay(
+                    step = uiState.calibrationStep,
+                    progress = uiState.calibrationProgress,
+                    faceDetected = uiState.faceDetected,
+                    onSkip = onSkipCalibration,
+                )
+            }
         }
 
         // Status row: Lips ✓ Eyes ✓ + Hold-to-Mouth fallback + Language pill
@@ -267,14 +285,21 @@ fun WordModeScreen(
                         .clip(CircleShape)
                         .background(if (visionDebug.isCapturing) LazarusColors.Teal else LazarusColors.CardWhite)
                         .border(1.dp, if (visionDebug.isCapturing) LazarusColors.TealDeep else LazarusColors.Border, CircleShape)
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onPress = {
-                                    onManualHoldStart()
-                                    tryAwaitRelease()
-                                    onManualHoldEnd()
-                                },
-                            )
+                        .alpha(if (isGazeConfirming) 0.45f else 1f)
+                        .semantics { if (isGazeConfirming) disabled() }
+                        .pointerInput(isGazeConfirming, onManualHoldStart, onManualHoldEnd) {
+                            if (!isGazeConfirming) {
+                                detectTapGestures(
+                                    onPress = {
+                                        onManualHoldStart()
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            onManualHoldEnd()
+                                        }
+                                    },
+                                )
+                            }
                         }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
@@ -287,192 +312,54 @@ fun WordModeScreen(
                 }
             }
 
-            LocaleSelectorPill(selected = locale, onSelect = onLocaleSelected)
+            LocaleSelectorPill(selected = uiState.locale, onSelect = onLocaleSelected)
         }
 
-        // Gaze hint header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Keep larger Hero widgets reachable without pushing the camera or SOS off-screen.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "Choose a word",
-                color = LazarusColors.Navy,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RemoveRedEye,
-                    contentDescription = null,
-                    tint = LazarusColors.TealDeep,
-                    modifier = Modifier.size(15.dp),
-                )
+            if (enrolledWordsCount == 0 && uiState.fsmState != LazarusFsmState.CALIBRATING) {
                 Text(
-                    text = "← left · • centre · right →",
+                    text = "No words enrolled yet — record in Recorder or open Settings -> Enroll",
                     color = LazarusColors.MutedText,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-            }
-        }
-
-        // Top-3 Candidate Cards: Left = index 1 (Top-2), Centre = index 0 (Top-1), Right = index 2 (Top-3)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val leftWord = candidates.getOrNull(1) ?: "pain"
-            val centerWord = candidates.getOrNull(0) ?: "water"
-            val rightWord = candidates.getOrNull(2) ?: "nurse"
-
-            CandidateWordCard(
-                slotNumber = "1",
-                word = leftWord,
-                highlighted = false,
-                onClick = { onCandidateConfirmed(leftWord) },
-                modifier = Modifier.weight(1f),
-            )
-            CandidateWordCard(
-                slotNumber = "2",
-                word = centerWord,
-                highlighted = true,
-                onClick = { onCandidateConfirmed(centerWord) },
-                modifier = Modifier.weight(1f),
-            )
-            CandidateWordCard(
-                slotNumber = "3",
-                word = rightWord,
-                highlighted = false,
-                onClick = { onCandidateConfirmed(rightWord) },
-                modifier = Modifier.weight(1f),
-            )
-        }
-
-        // Sentence Bar + Undo + Explicit Speak button (NEVER auto-speaks)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(LazarusColors.CardWhite)
-                .border(1.dp, LazarusColors.Border, RoundedCornerShape(16.dp))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = if (sentenceWords.isEmpty()) "Mouth a word or tap cards above" else sentenceWords.joinToString(" → "),
-                    color = if (sentenceWords.isEmpty()) LazarusColors.MutedText else LazarusColors.Navy,
-                    fontSize = 14.sp,
-                    fontWeight = if (sentenceWords.isEmpty()) FontWeight.Normal else FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (sentenceWords.isNotEmpty() && locale != SupportedLocale.EN_IN) {
-                    Text(
-                        text = spokenSentence,
-                        color = LazarusColors.TealDeep,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            if (sentenceWords.isNotEmpty()) {
-                Box(
+                    fontSize = 12.sp,
                     modifier = Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(LazarusColors.Surface)
-                        .border(1.dp, LazarusColors.Border, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onUndo),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Undo,
-                        contentDescription = "Undo word",
-                        tint = LazarusColors.Navy,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-
-            val canSpeak = sentenceWords.isNotEmpty()
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (canSpeak) LazarusColors.Navy else LazarusColors.Border)
-                    .clickable(enabled = canSpeak) { onSpeakConfirmed(spokenSentence) }
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Speak sentence",
-                    tint = if (canSpeak) Color.White else LazarusColors.MutedText,
-                    modifier = Modifier.size(17.dp),
-                )
-                Text(
-                    text = "Speak",
-                    color = if (canSpeak) Color.White else LazarusColors.MutedText,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LazarusColors.CardWhite)
+                        .clickable(onClick = onOpenRecorder)
+                        .padding(12.dp),
                 )
             }
-        }
-
-        // "Learning your lips" strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(LazarusColors.SoftMint)
-                .padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
-                    contentDescription = null,
-                    tint = LazarusColors.TealDeep,
-                    modifier = Modifier.size(17.dp),
-                )
-                Text(
-                    text = if (learnedCount > 0) "Learning your lips (+$learnedCount)" else "Learning your lips",
-                    color = LazarusColors.Navy,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+            if (uiState.notSureReason != null) {
+                NotSureRejectionBanner(
+                    reason = uiState.notSureReason,
+                    onDismiss = onDismissNotSure,
                 )
             }
-            Canvas(modifier = Modifier.width(60.dp).height(18.dp)) {
-                val path = Path().apply {
-                    moveTo(0f, size.height * 0.85f)
-                    lineTo(size.width * 0.35f, size.height * 0.65f)
-                    lineTo(size.width * 0.65f, size.height * 0.45f)
-                    lineTo(size.width, size.height * 0.2f)
-                }
-                drawPath(
-                    path = path,
-                    color = LazarusColors.TealDeep,
-                    style = Stroke(width = 4.5f, cap = StrokeCap.Round),
-                )
-                drawCircle(
-                    color = LazarusColors.TealDeep,
-                    radius = 4.5f,
-                    center = Offset(size.width, size.height * 0.2f),
-                )
-            }
+            HeroTop3CandidateRow(
+                candidates = uiState.top3Candidates,
+                gazeState = uiState.gazeState,
+                isGazeConfirming = isGazeConfirming,
+                onTapCandidate = onCandidateTapped,
+                onTapRetry = onRetryTapped,
+            )
+            HeroSentenceBar(
+                sentenceWords = uiState.sentenceWords,
+                localizedPreview = VocabRepository.formatSentenceForLocale(uiState.sentenceWords, uiState.locale),
+                locale = uiState.locale,
+                canUndo = uiState.canUndo,
+                isSpeaking = uiState.isSpeaking,
+                speakChipGazeProgress = speakChipGazeProgress,
+                onUndo = onUndo,
+                onSpeakTap = onSpeakTap,
+            )
+            LearningLipsMeterCard(stats = uiState.learningStats)
         }
 
         // Full-width SOS · Call nurse bar -> opens Emergency Phrase Menu (confirmed by Vivek)
@@ -504,43 +391,70 @@ fun WordModeScreen(
     }
 }
 
+/**
+ * Step-2 compatibility only: its shell word strings are not recognition results.
+ * Calibration, rejection and dwell events require the state-driven overload.
+ */
 @Composable
-private fun CandidateWordCard(
-    slotNumber: String,
-    word: String,
-    highlighted: Boolean,
-    onClick: () -> Unit,
+fun WordModeScreen(
+    cameraGranted: Boolean,
+    telemetry: FrameTelemetry?,
+    visionStats: VisionStats,
+    visionDebug: VisionDebugSummary,
+    locale: SupportedLocale,
+    sentenceWords: List<String>,
+    candidates: List<String>,
+    learnedCount: Int,
+    onRequestCameraPermission: () -> Unit,
+    onCameraImage: (ImageProxy) -> Unit,
+    onSaveDebugCrops: () -> Unit,
+    onManualHoldStart: () -> Unit,
+    onManualHoldEnd: () -> Unit,
+    onLocaleSelected: (SupportedLocale) -> Unit,
+    onCandidateConfirmed: (String) -> Unit,
+    onUndo: () -> Unit,
+    onSpeakConfirmed: (String) -> Unit,
+    onOpenSosMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .height(78.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (highlighted) LazarusColors.SoftMint else LazarusColors.CardWhite)
-            .border(
-                width = if (highlighted) 2.dp else 1.dp,
-                color = if (highlighted) LazarusColors.Teal else LazarusColors.Border,
-                shape = RoundedCornerShape(16.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = slotNumber,
-            color = if (highlighted) LazarusColors.TealDeep else LazarusColors.MutedText,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = word,
-            color = LazarusColors.Navy,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    val context = LocalContext.current
+    // MainActivity still owns a mutable state list; HeroSentenceBar memoizes by list equality.
+    val sentenceSnapshot = sentenceWords.toList()
+    WordModeScreen(
+        uiState = LazarusUiState(
+            fsmState = if (visionDebug.isCapturing) LazarusFsmState.CAPTURING_WORD else LazarusFsmState.LISTENING_LIPS,
+            locale = locale,
+            faceDetected = telemetry?.faceDetected == true,
+            lipsTracked = telemetry?.lipsTracked == true,
+            eyesTracked = telemetry?.eyesTracked == true,
+            sentenceWords = sentenceSnapshot,
+            canUndo = sentenceWords.isNotEmpty(),
+            learningStats = LearningMeterStats(learnedCount, emptyList()),
+        ),
+        speakChipGazeProgress = 0f,
+        cameraGranted = cameraGranted,
+        telemetry = telemetry,
+        visionStats = visionStats,
+        visionDebug = visionDebug,
+        // Step 2 has no enrollment repository; unknown is not the same as zero.
+        enrolledWordsCount = -1,
+        onRequestCameraPermission = onRequestCameraPermission,
+        onCameraImage = onCameraImage,
+        onSaveDebugCrops = onSaveDebugCrops,
+        onManualHoldStart = onManualHoldStart,
+        onManualHoldEnd = onManualHoldEnd,
+        onLocaleSelected = onLocaleSelected,
+        onCandidateTapped = { index -> candidates.getOrNull(index)?.let(onCandidateConfirmed) },
+        // Step 2 can only stop/reset capture; calibration and rejection are never shown here.
+        onRetryTapped = onManualHoldEnd,
+        onDismissNotSure = onManualHoldEnd,
+        onSkipCalibration = onManualHoldEnd,
+        onUndo = onUndo,
+        onSpeakTap = { onSpeakConfirmed(VocabRepository.formatSentenceForLocale(sentenceSnapshot, locale)) },
+        onOpenSosMenu = onOpenSosMenu,
+        onOpenRecorder = {
+            context.startActivity(Intent(context, MainActivity::class.java).putExtra("start_mode", "recorder"))
+        },
+        modifier = modifier,
+    )
 }
