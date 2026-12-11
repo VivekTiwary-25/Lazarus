@@ -53,7 +53,7 @@ class GazePracticeSessionTest {
     private val gLeft = -0.7f
     private val gRight = 0.7f
     private val gCenter = 0f
-    private val gDeadband = 0.25f // between centre band (0.19) and thresholds (0.35) -> NONE
+    private val gDeadband = profile.centerBaseline + 0.75f * (profile.rightThreshold - profile.centerBaseline) // between centre band (0.55x) and rightThreshold -> NONE
 
     private fun GazePracticeSession.feed(from: Long, durationMs: Long, g: Float, up: Float = 0f, stepMs: Long = 33L): Long {
         var t = from
