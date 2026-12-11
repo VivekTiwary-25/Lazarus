@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -50,87 +51,103 @@ fun LazarusTopBar(
     modifier: Modifier = Modifier,
     onOpenDiagnostics: (() -> Unit)? = null,
 ) {
-    Row(
+    LazarusGlassBar(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        shape = RoundedCornerShape(18.dp),
+        blurRadius = 18.dp,
     ) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LazarusColors.Navy),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = "Lazarus",
-                    tint = LazarusColors.Teal,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "Lazarus",
-                color = LazarusColors.Navy,
-                fontSize = 24.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(LazarusColors.SoftMint)
-                    .border(1.dp, LazarusColors.MintBorder, CircleShape)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WifiOff,
-                    contentDescription = null,
-                    tint = LazarusColors.TealDeep,
-                    modifier = Modifier.size(16.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(LazarusColors.ClaySpeakButton)
+                        .border(
+                            width = 1.dp,
+                            color = LazarusColors.ClayHighlight.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(12.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.GraphicEq,
+                        contentDescription = "Lazarus",
+                        tint = LazarusColors.SpeakLabel,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = if (usbConnected) "USB Connected" else "Offline",
-                    color = LazarusColors.TealDeep,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "Lazarus",
+                    color = LazarusColors.PrimaryText,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (onOpenDiagnostics != null) {
-                Box(
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
                     modifier = Modifier
-                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(LazarusColors.SoftMint)
+                        .background(LazarusColors.StatusLockedBg)
                         .border(1.dp, LazarusColors.MintBorder, CircleShape)
-                        .semantics {
-                            contentDescription = "Open diagnostics"
-                            role = Role.Button
-                        }
-                        .clickable(role = Role.Button, onClick = onOpenDiagnostics),
-                    contentAlignment = Alignment.Center,
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Tune,
+                        imageVector = if (usbConnected) Icons.Rounded.Usb else Icons.Rounded.WifiOff,
                         contentDescription = null,
-                        tint = LazarusColors.TealDeep,
-                        modifier = Modifier.size(20.dp),
+                        tint = LazarusColors.StatusLockedText,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Text(
+                        text = if (usbConnected) "USB Connected" else "Offline",
+                        color = LazarusColors.StatusLockedText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (onOpenDiagnostics != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(LazarusColors.SolidPanel)
+                            .border(1.dp, LazarusColors.Border, CircleShape)
+                            .semantics {
+                                contentDescription = "Open diagnostics"
+                                role = Role.Button
+                            }
+                            .clickable(role = Role.Button, onClick = onOpenDiagnostics),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = null,
+                            tint = LazarusColors.PrimaryText,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
         }
@@ -143,32 +160,36 @@ fun ModeTabRow(
     onSelectMode: (LazarusMode) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFFE8EEF5))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    LazarusGlassBar(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        blurRadius = 16.dp,
     ) {
-        ModePill(
-            label = "Emergency",
-            selected = activeMode == LazarusMode.EMERGENCY_MENU,
-            onClick = { onSelectMode(LazarusMode.EMERGENCY_MENU) },
-            modifier = Modifier.weight(1f),
-        )
-        ModePill(
-            label = "Word Mode",
-            selected = activeMode == LazarusMode.WORD_MODE,
-            onClick = { onSelectMode(LazarusMode.WORD_MODE) },
-            modifier = Modifier.weight(1f),
-        )
-        ModePill(
-            label = "Recorder",
-            selected = activeMode == LazarusMode.RECORDER_MODE,
-            onClick = { onSelectMode(LazarusMode.RECORDER_MODE) },
-            modifier = Modifier.weight(1f),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ModePill(
+                label = "Emergency",
+                selected = activeMode == LazarusMode.EMERGENCY_MENU,
+                onClick = { onSelectMode(LazarusMode.EMERGENCY_MENU) },
+                modifier = Modifier.weight(1f),
+            )
+            ModePill(
+                label = "Word Mode",
+                selected = activeMode == LazarusMode.WORD_MODE,
+                onClick = { onSelectMode(LazarusMode.WORD_MODE) },
+                modifier = Modifier.weight(1f),
+            )
+            ModePill(
+                label = "Recorder",
+                selected = activeMode == LazarusMode.RECORDER_MODE,
+                onClick = { onSelectMode(LazarusMode.RECORDER_MODE) },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -179,11 +200,19 @@ private fun ModePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val pillShape = RoundedCornerShape(12.dp)
     Box(
         modifier = modifier
-            .height(36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) LazarusColors.CardWhite else Color.Transparent)
+            .height(38.dp)
+            .clip(pillShape)
+            .background(if (selected) LazarusColors.SolidPanel else Color.Transparent)
+            .then(
+                if (selected) {
+                    Modifier.border(1.5.dp, LazarusColors.FocusRing, pillShape)
+                } else {
+                    Modifier
+                },
+            )
             .semantics {
                 this.selected = selected
                 role = Role.Tab
@@ -193,9 +222,9 @@ private fun ModePill(
     ) {
         Text(
             text = label,
-            color = if (selected) LazarusColors.Navy else LazarusColors.MutedText,
-            fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) LazarusColors.PrimaryText else LazarusColors.SecondaryText,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
@@ -212,7 +241,7 @@ fun LocaleSelectorPill(
     Row(
         modifier = modifier
             .clip(CircleShape)
-            .background(LazarusColors.CardWhite)
+            .background(LazarusColors.SolidPanel)
             .border(1.dp, LazarusColors.Border, CircleShape)
             .padding(3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -246,7 +275,7 @@ private fun LocaleChip(
     Box(
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) LazarusColors.Navy else Color.Transparent)
+            .background(if (selected) LazarusColors.ClaySpeakButton else Color.Transparent)
             .semantics {
                 contentDescription = accessibilityLabel
                 this.selected = selected
@@ -258,9 +287,9 @@ private fun LocaleChip(
     ) {
         Text(
             text = label,
-            color = if (selected) Color.White else LazarusColors.MutedText,
+            color = if (selected) LazarusColors.SpeakLabel else LazarusColors.PrimaryText,
             fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
             maxLines = 1,
             softWrap = false,
         )

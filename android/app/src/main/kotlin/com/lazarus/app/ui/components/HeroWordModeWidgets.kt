@@ -1,26 +1,45 @@
 package com.lazarus.app.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,20 +47,32 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lazarus.app.ui.theme.LazarusColors
@@ -50,6 +81,8 @@ import com.lazarus.contracts.GazeZone
 import com.lazarus.contracts.LearningMeterStats
 import com.lazarus.contracts.SupportedLocale
 import com.lazarus.contracts.WordCandidate
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val HeroCandidateSlots = listOf(1 to GazeZone.LEFT, 0 to GazeZone.CENTER, 2 to GazeZone.RIGHT)
 
@@ -85,74 +118,199 @@ fun HeroTop3CandidateRow(
     onTapCandidate: (candidateIndex: Int) -> Unit,
     onTapRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    confirmedWordCount: Int = 0,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
     val orderedCandidates = remember(candidates) { slotOrderForCandidates(candidates) }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+    // Post-confirm press-in & spring-back pulse (strictly triggered on confirm, ZERO idle motion).
+    var pulsedCandidateIndex by remember { mutableStateOf<Int?>(null) }
+    var pulseToken by remember { mutableIntStateOf(0) }
+    var lastGazeZone by remember { mutableStateOf(GazeZone.NONE) }
+    var prevConfirmedCount by remember { mutableIntStateOf(confirmedWordCount) }
+    var lastTapTriggerMs by remember { mutableStateOf(0L) }
+
+    if (isGazeConfirming && gazeState.activeZone in setOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT)) {
+        lastGazeZone = gazeState.activeZone
+    }
+
+    LaunchedEffect(confirmedWordCount) {
+        val increased = confirmedWordCount > prevConfirmedCount
+        prevConfirmedCount = confirmedWordCount
+        if (increased && !reducedMotion) {
+            val now = System.currentTimeMillis()
+            if (now - lastTapTriggerMs > 180L) {
+                val gazeCandidateIdx = when (lastGazeZone) {
+                    GazeZone.LEFT -> 1
+                    GazeZone.CENTER -> 0
+                    GazeZone.RIGHT -> 2
+                    else -> null
+                }
+                if (gazeCandidateIdx != null) {
+                    pulsedCandidateIndex = gazeCandidateIdx
+                    pulseToken += 1
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(pulseToken) {
+        if (pulsedCandidateIndex != null) {
+            delay(190L)
+            pulsedCandidateIndex = null
+        }
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             HeroCandidateSlots.forEachIndexed { slot, (candidateIndex, zone) ->
                 val candidate = orderedCandidates[slot]
                 val isCenter = zone == GazeZone.CENTER
                 val active = isGazeConfirming && gazeState.activeZone == zone
-                Surface(
-                    onClick = { onTapCandidate(candidateIndex) },
+                val isConfirmPulsing = pulsedCandidateIndex == candidateIndex
+                val cardBorder = when {
+                    active -> BorderStroke(2.5.dp, LazarusColors.FocusRing)
+                    isCenter -> BorderStroke(1.5.dp, LazarusColors.FocusRing)
+                    else -> BorderStroke(1.dp, LazarusColors.Border)
+                }
+
+                LazarusClayCard(
+                    onClick = {
+                        if (!reducedMotion) {
+                            lastTapTriggerMs = System.currentTimeMillis()
+                            pulsedCandidateIndex = candidateIndex
+                            pulseToken += 1
+                        }
+                        onTapCandidate(candidateIndex)
+                    },
                     enabled = candidate != null,
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    pressed = isConfirmPulsing,
+                    modifier = Modifier
+                        .weight(if (isCenter) 1.12f else 1f)
+                        .fillMaxHeight(),
                     shape = RoundedCornerShape(18.dp),
-                    color = if (isCenter) LazarusColors.SoftMint else LazarusColors.CardWhite,
-                    border = BorderStroke(
-                        if (isCenter) 2.dp else 1.dp,
-                        if (isCenter) LazarusColors.TealDeep else LazarusColors.Border,
-                    ),
-                    shadowElevation = if (isCenter) 5.dp else 0.dp,
+                    cornerRadius = 18.dp,
+                    containerColor = if (isCenter) LazarusColors.ClayCardTop1 else LazarusColors.ClayCardDefault,
+                    contentColor = LazarusColors.PrimaryText,
+                    border = cardBorder,
+                    shadowElevation = if (isCenter) 4.dp else 2.dp,
                 ) {
                     Column(
-                        modifier = Modifier.heightIn(min = 152.dp).padding(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 128.dp)
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                     ) {
                         Text(
                             text = "Top-${candidateIndex + 1}",
-                            color = LazarusColors.TealDeep,
-                            fontSize = 12.sp,
+                            color = LazarusColors.SecondaryText,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                         Text(
                             text = candidate?.text ?: "—",
-                            color = LazarusColors.Navy,
-                            fontSize = 22.sp,
+                            color = if (candidate != null) LazarusColors.PrimaryText else LazarusColors.SecondaryText,
+                            fontSize = if (isCenter) 22.sp else 20.sp,
+                            lineHeight = if (isCenter) 26.sp else 24.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                             if (candidate != null && active && gazeState.dwellProgress > 0f) {
                                 HeroDwellRing(gazeState.dwellProgress, "Confirm ${candidate.text}")
                             }
                         }
-                        if (candidate != null && isCenter && active && !gazeState.centerArmed) {
-                            Text(
-                                text = "Hold or glance to arm",
-                                modifier = Modifier.background(
-                                    LazarusColors.CardWhite,
-                                    RoundedCornerShape(10.dp),
-                                ).padding(horizontal = 6.dp, vertical = 4.dp),
-                                color = LazarusColors.Navy,
-                                fontSize = 11.sp,
-                                textAlign = TextAlign.Center,
-                            )
+                        if (candidate != null && isCenter && active) {
+                            if (!gazeState.centerArmed) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LazarusColors.SolidPanel)
+                                        .border(1.dp, LazarusColors.FocusRing, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = LazarusColors.FocusRing,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Hold or glance to arm",
+                                        color = LazarusColors.PrimaryText,
+                                        fontSize = 12.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 2,
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(LazarusColors.StatusLockedBg)
+                                        .border(1.dp, LazarusColors.MintBorder, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = LazarusColors.StatusLockedText,
+                                        modifier = Modifier.size(12.dp),
+                                    )
+                                    Text(
+                                        text = "Armed",
+                                        color = LazarusColors.StatusLockedText,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
-        TextButton(onClick = onTapRetry, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+        TextButton(
+            onClick = onTapRetry,
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .heightIn(min = 36.dp),
+        ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Look ↑ to retry", color = LazarusColors.TealDeep, fontSize = 13.sp)
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = LazarusColors.FocusRing,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Look ↑ to retry",
+                    color = LazarusColors.FocusRing,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
                 if (isGazeConfirming && gazeState.activeZone == GazeZone.UP_RETRY && gazeState.dwellProgress > 0f) {
                     HeroDwellRing(gazeState.dwellProgress, "Retry word")
                 }
@@ -165,14 +323,20 @@ fun HeroTop3CandidateRow(
 private fun HeroDwellRing(progress: Float, description: String) {
     val boundedProgress = progress.coerceIn(0f, 1f)
     Canvas(
-        Modifier.size(28.dp).semantics {
-            contentDescription = description
-            progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
-        },
+        Modifier
+            .size(28.dp)
+            .semantics {
+                contentDescription = description
+                progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
+            },
     ) {
         val stroke = 3.dp.toPx()
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)
+        drawCircle(
+            color = LazarusColors.SolidPanel,
+            radius = size.minDimension / 2f,
+        )
         drawArc(
             color = LazarusColors.Border,
             startAngle = -90f,
@@ -183,7 +347,7 @@ private fun HeroDwellRing(progress: Float, description: String) {
             style = Stroke(stroke),
         )
         drawArc(
-            color = LazarusColors.TealDeep,
+            color = LazarusColors.FocusRing,
             startAngle = -90f,
             sweepAngle = 360f * boundedProgress,
             useCenter = false,
@@ -200,24 +364,47 @@ fun NotSureRejectionBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    LazarusGlassBar(
         modifier = modifier.fillMaxWidth(),
-        color = LazarusColors.SoftAmberBg,
-        border = BorderStroke(1.dp, LazarusColors.SoftAmberBorder),
         shape = RoundedCornerShape(18.dp),
+        blurRadius = 18.dp,
+        borderColor = LazarusColors.FocusRing.copy(alpha = 0.45f),
     ) {
         Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            Icon(
+                imageVector = Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = LazarusColors.FocusRing,
+                modifier = Modifier.size(22.dp),
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Not sure — try again", color = LazarusColors.Navy, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Not sure — try again",
+                    color = LazarusColors.PrimaryText,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
                 mapNotSureReason(reason)?.let {
-                    Text(it, color = LazarusColors.Navy, fontSize = 13.sp)
+                    Text(
+                        text = it,
+                        color = LazarusColors.SecondaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = "Dismiss message", tint = LazarusColors.Navy)
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Dismiss message",
+                    tint = LazarusColors.PrimaryText,
+                )
             }
         }
     }
@@ -235,61 +422,240 @@ fun HeroSentenceBar(
     onSpeakTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reducedMotion = rememberReducedMotionEnabled()
     val hasSentence = sentenceWords.isNotEmpty()
     val sentence = remember(sentenceWords) { sentenceWords.joinToString(" ") }
+
+    // Motion 2: Confirmed word flies into the sentence bar ONLY when sentence grows by +1.
+    var prevCount by remember { mutableIntStateOf(sentenceWords.size) }
+    val flyProgress = remember { Animatable(1f) }
+    var isFlying by remember { mutableStateOf(false) }
+
+    LaunchedEffect(sentenceWords) {
+        val currentCount = sentenceWords.size
+        val grewByOne = currentCount == prevCount + 1 && currentCount > 0
+        prevCount = currentCount
+        if (grewByOne && !reducedMotion) {
+            isFlying = true
+            flyProgress.snapTo(0f)
+            flyProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+            )
+            isFlying = false
+        } else {
+            isFlying = false
+            flyProgress.snapTo(1f)
+        }
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
-        color = LazarusColors.CardWhite,
+        color = LazarusColors.SolidPanel,
         border = BorderStroke(1.dp, LazarusColors.Border),
+        tonalElevation = 0.dp,
+        shadowElevation = 2.dp,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Your sentence", color = LazarusColors.MutedText, fontSize = 12.sp)
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
                     Text(
-                        text = if (hasSentence) sentence else "Mouth a word to begin",
-                        color = LazarusColors.Navy,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 20.sp,
+                        text = "Your sentence",
+                        color = LazarusColors.SecondaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                     )
+                    if (isFlying && hasSentence) {
+                        val p = flyProgress.value.coerceIn(0f, 1f)
+                        val prefix = remember(sentenceWords) {
+                            sentenceWords.dropLast(1).joinToString(" ")
+                        }
+                        val newestWord = sentenceWords.last()
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.semantics { contentDescription = sentence },
+                        ) {
+                            if (prefix.isNotEmpty()) {
+                                Text(
+                                    text = prefix,
+                                    color = LazarusColors.PrimaryText,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 20.sp,
+                                    lineHeight = 26.sp,
+                                )
+                            }
+                            Text(
+                                text = newestWord,
+                                color = LazarusColors.PrimaryText,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                lineHeight = 26.sp,
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        translationY = (1f - p) * 36.dp.toPx()
+                                        val s = 0.85f + 0.15f * p
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = p
+                                    }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(LazarusColors.ClayCardTop1.copy(alpha = (1f - p).coerceIn(0f, 1f)))
+                                    .padding(horizontal = 4.dp),
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = if (hasSentence) sentence else "Mouth a word to begin",
+                            color = if (hasSentence) LazarusColors.PrimaryText else LazarusColors.SecondaryText,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 20.sp,
+                            lineHeight = 26.sp,
+                        )
+                    }
                     if (hasSentence && locale != SupportedLocale.EN_IN) {
-                        Text(localizedPreview, color = LazarusColors.TealDeep, fontSize = 16.sp)
+                        Text(
+                            text = localizedPreview,
+                            color = LazarusColors.FocusRing,
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
                 }
                 if (canUndo) {
-                    IconButton(onClick = onUndo) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, "Undo last word", tint = LazarusColors.Navy)
+                    Surface(
+                        onClick = onUndo,
+                        shape = RoundedCornerShape(12.dp),
+                        color = LazarusColors.ClayCardDefault,
+                        border = BorderStroke(1.dp, LazarusColors.Border),
+                        tonalElevation = 0.dp,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .semantics { contentDescription = "Undo last word" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.Undo,
+                                contentDescription = null,
+                                tint = LazarusColors.PrimaryText,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
-            Button(
+
+            // Primary Clay Speak button (enabled ONLY when sentence is non-empty).
+            LazarusClayCard(
                 onClick = onSpeakTap,
                 enabled = hasSentence,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = LazarusColors.Navy, contentColor = Color.White),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp),
+                shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
+                containerColor = if (hasSentence) LazarusColors.ClaySpeakButton else LazarusColors.ClayCardDefault,
+                contentColor = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
+                border = if (hasSentence) {
+                    BorderStroke(1.dp, LazarusColors.FocusRing)
+                } else {
+                    BorderStroke(1.dp, LazarusColors.Border)
+                },
+                shadowElevation = if (hasSentence) 4.dp else 0.dp,
             ) {
-                Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
-                Text(if (isSpeaking) "Speaking…" else "Speak", fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    // Motion 4: Soft concentric calm-teal ripple ONLY while TTS is actively speaking.
+                    if (isSpeaking && !reducedMotion) {
+                        SpeakActiveRippleOverlay(modifier = Modifier.matchParentSize())
+                    }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isSpeaking) "Speaking…" else "Speak",
+                            color = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
             }
+
             if (hasSentence) {
                 Surface(
                     onClick = onSpeakTap,
+                    modifier = Modifier.semantics(mergeDescendants = true) {
+                        contentDescription = "Look up to speak"
+                        role = Role.Button
+                    },
                     shape = RoundedCornerShape(14.dp),
-                    color = LazarusColors.SoftMint,
-                    border = BorderStroke(1.dp, LazarusColors.MintBorder),
+                    color = LazarusColors.ClayCardTop1,
+                    border = BorderStroke(1.dp, LazarusColors.FocusRing),
+                    tonalElevation = 0.dp,
                 ) {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text("Look ↑ to speak", color = LazarusColors.Navy, fontSize = 14.sp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowUpward,
+                                contentDescription = null,
+                                tint = LazarusColors.PrimaryText,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "Look ↑ to speak",
+                                color = LazarusColors.PrimaryText,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         LinearProgressIndicator(
                             progress = { speakChipGazeProgress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth(),
-                            color = LazarusColors.TealDeep,
-                            trackColor = LazarusColors.Border,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp)
+                                .clip(CircleShape)
+                                .clearAndSetSemantics {},
+                            color = LazarusColors.FocusRing,
+                            trackColor = LazarusColors.SolidPanel,
                         )
                     }
                 }
@@ -298,42 +664,202 @@ fun HeroSentenceBar(
     }
 }
 
+/**
+ * Mounted strictly while `isSpeaking == true && !reducedMotion`.
+ * Unmounts immediately when speech completes so zero animation runs when idle.
+ */
+@Composable
+private fun SpeakActiveRippleOverlay(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "SpeakActiveRipple")
+    val ring1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 950, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "SpeakRing1",
+    )
+    val ring2 = (ring1 + 0.5f) % 1f
+
+    Canvas(modifier = modifier) {
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val baseRadius = size.height * 0.42f
+        val maxRadius = size.width * 0.48f
+        listOf(ring1, ring2).forEach { phase ->
+            val radius = baseRadius + (maxRadius - baseRadius) * phase
+            val alpha = (1f - phase) * 0.34f
+            drawCircle(
+                color = LazarusColors.Teal.copy(alpha = alpha),
+                radius = radius,
+                center = center,
+                style = Stroke(width = 2.5.dp.toPx()),
+            )
+        }
+    }
+}
+
 @Composable
 fun LearningLipsMeterCard(stats: LearningMeterStats, modifier: Modifier = Modifier) {
+    val reducedMotion = rememberReducedMotionEnabled()
     val points = remember(stats.rollingTop1History) { computeSparklinePoints(stats.rollingTop1History) }
     val hasHistory = stats.rollingTop1History.isNotEmpty()
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = LazarusColors.CardWhite,
-        border = BorderStroke(1.dp, LazarusColors.Border),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Learning your lips", color = LazarusColors.Navy, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-            Text(
-                text = if (stats.totalConfirmedWords > 0) "+${stats.totalConfirmedWords} words learned" else "Ready to adapt",
-                color = LazarusColors.TealDeep,
-                fontSize = 14.sp,
-            )
-            Canvas(
-                modifier = Modifier.fillMaxWidth().height(44.dp).semantics {
-                    contentDescription = if (hasHistory) "Recent Top-1 accuracy" else "No learning history yet"
-                },
+
+    // Smooth notch fill based on honest confirmed word count (milestone stride of 20 words).
+    val targetFill = remember(stats.totalConfirmedWords) {
+        if (stats.totalConfirmedWords <= 0) {
+            0f
+        } else {
+            val remainder = stats.totalConfirmedWords % 20
+            (if (remainder == 0) 20 else remainder) / 20f
+        }
+    }
+    val animatedFill by animateFloatAsState(
+        targetValue = targetFill,
+        animationSpec = if (reducedMotion) snap() else tween(durationMillis = 360),
+        label = "LearningNotchFill",
+    )
+
+    // Motion 3: One-shot warm calm-teal/gold border glow + floating "+1" ONLY on increment.
+    var prevConfirmed by remember { mutableIntStateOf(stats.totalConfirmedWords) }
+    val glowAlpha = remember { Animatable(0f) }
+    val plusOneProgress = remember { Animatable(0f) }
+    var showPlusOne by remember { mutableStateOf(false) }
+
+    LaunchedEffect(stats.totalConfirmedWords) {
+        val current = stats.totalConfirmedWords
+        val increased = current > prevConfirmed
+        prevConfirmed = current
+        if (increased && !reducedMotion) {
+            launch {
+                glowAlpha.snapTo(1f)
+                glowAlpha.animateTo(0f, tween(durationMillis = 650))
+            }
+            launch {
+                showPlusOne = true
+                plusOneProgress.snapTo(0f)
+                plusOneProgress.animateTo(1f, tween(durationMillis = 750))
+                showPlusOne = false
+            }
+        }
+    }
+
+    val warmGoldGlow = Color(0xFFD49B35)
+    val glowAmount = glowAlpha.value.coerceIn(0f, 1f)
+    val animatedBorderColor = lerp(LazarusColors.Border, warmGoldGlow, glowAmount)
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            color = LazarusColors.SolidPanel,
+            border = BorderStroke(1.dp + (1.5f * glowAmount).dp, animatedBorderColor),
+            tonalElevation = 0.dp,
+            shadowElevation = 2.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(warmGoldGlow.copy(alpha = 0.08f * glowAmount)),
             ) {
-                val inset = 3.dp.toPx()
-                val width = (size.width - 2 * inset).coerceAtLeast(0f)
-                val height = (size.height - 2 * inset).coerceAtLeast(0f)
-                for (index in 1 until points.size) {
-                    val from = points[index - 1]
-                    val to = points[index]
-                    drawLine(
-                        color = if (hasHistory) LazarusColors.TealDeep else LazarusColors.Border,
-                        start = Offset(inset + from.x * width, inset + from.y * height),
-                        end = Offset(inset + to.x * width, inset + to.y * height),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
+                Column(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Learning your lips",
+                            color = LazarusColors.PrimaryText,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                        )
+                        Text(
+                            text = if (stats.totalConfirmedWords > 0) {
+                                "+${stats.totalConfirmedWords} words learned"
+                            } else {
+                                "Ready to adapt"
+                            },
+                            color = LazarusColors.FocusRing,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    // Notch progress fill bar
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(LazarusColors.ClayCardDefault),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(animatedFill.coerceIn(0f, 1f))
+                                .clip(CircleShape)
+                                .background(LazarusColors.FocusRing),
+                        )
+                    }
+
+                    // Honest rolling Top-1 accuracy sparkline
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(22.dp)
+                            .semantics {
+                                contentDescription = if (hasHistory) {
+                                    "Recent Top-1 accuracy"
+                                } else {
+                                    "No learning history yet"
+                                }
+                            },
+                    ) {
+                        val inset = 2.dp.toPx()
+                        val width = (size.width - 2 * inset).coerceAtLeast(0f)
+                        val height = (size.height - 2 * inset).coerceAtLeast(0f)
+                        for (index in 1 until points.size) {
+                            val from = points[index - 1]
+                            val to = points[index]
+                            drawLine(
+                                color = if (hasHistory) LazarusColors.FocusRing else LazarusColors.Border,
+                                start = Offset(inset + from.x * width, inset + from.y * height),
+                                end = Offset(inset + to.x * width, inset + to.y * height),
+                                strokeWidth = 2.dp.toPx(),
+                                cap = StrokeCap.Round,
+                            )
+                        }
+                    }
                 }
+            }
+        }
+
+        // One-shot floating "+1" badge on confirmed word increment
+        if (showPlusOne) {
+            val p = plusOneProgress.value.coerceIn(0f, 1f)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 14.dp, top = 4.dp)
+                    .graphicsLayer {
+                        translationY = -22.dp.toPx() * p
+                        alpha = (1f - p).coerceIn(0f, 1f)
+                    }
+                    .clip(CircleShape)
+                    .background(LazarusColors.StatusLockedBg)
+                    .border(1.dp, LazarusColors.FocusRing, CircleShape)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "+1",
+                    color = LazarusColors.StatusLockedText,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
         }
     }

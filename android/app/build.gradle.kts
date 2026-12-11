@@ -77,6 +77,8 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    // Real GPU frosted glass (Apache-2.0, Kotlin 2.2 compatible; API 31+ RenderEffect blur with API 28-30 fallback)
+    implementation("dev.chrisbanes.haze:haze:1.7.0")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

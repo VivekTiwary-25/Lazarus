@@ -72,6 +72,10 @@ class LaunchOptionsTest {
             LaunchOptions(LazarusMode.WORD_MODE, false, false, true),
             parse(flags = mapOf("run_onnx_bench" to true)),
         )
+        assertEquals(
+            LaunchOptions(LazarusMode.WORD_MODE, false, false, false, forceCalibration = true),
+            parse(flags = mapOf("force_calib" to true)),
+        )
     }
 
     private fun parse(mode: String? = null, flags: Map<String, Boolean> = emptyMap()): LaunchOptions =

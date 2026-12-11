@@ -1,5 +1,13 @@
 # Lazarus Build Log & 02:30 IST Wake-Up Briefing (Dec 12, 2026)
 
+### Branch ui/option-a-glass (Option A Real Glass UI)
+1. **What changed:** Option A "Warm Linen & Calm Teal" real glass + soft clay + post-confirm motion across Theme, Header, Word Mode, and Emergency Menu (Emergency: glass header/gaze frame, clay phrase cards + gaze pills, solid status strip).
+2. **Library + version:** `dev.chrisbanes.haze:haze:1.7.0` (Apache-2.0, API 31+ RenderEffect blur, API 28-30 solid fallback).
+3. **RMX5108 FPS before / after:** PENDING - RMX5108 disconnected (`adb devices -l` empty on utkarsh-pc); no fps measured, none claimed. JVM: 279 tests, 0 failures; `assembleDebug` OK.
+4. **Screenshot paths:** PENDING (no `rmx5108_word.png` / `rmx5108_emergency.png` captured; planned dir `%TEMP%\lazarus-ui-verify\`, outside git).
+5. **Known gaps / review items for `utkarsh-neon`:** no blocking defects found statically; nits (confirm pulse 85 ms vs ~200 ms, 10-11 sp cue/telemetry text) in `swarm/reports/t261212-0356-911e.md`; on-device fps >= 24 still unverified.
+
+
 ## 02:30 IST WAKE-UP BRIEFING FOR VIVEK (READ IN 30 SECONDS)
 
 - **Safety Checkpoint Tagged & Pushed:** `v0.9-pre-ui` (`caf6919`) is pushed on `origin` — full revert point before any overnight or UI changes. **RMX3392 (`EILZRCFQLZIZ6H6P`) was NEVER touched overnight.** **ZERO Kotlin UI files were modified** (waiting for your Option A/B/C pick!).

@@ -145,10 +145,11 @@ class GazeSelectorImplTest {
         val p = s.getCalibrationProfile()
         val c = 0.05f
         assertEquals(c, p.centerBaseline, 0.01f)
-        assertEquals(minOf(c + 0.55f * (-0.55f - c), c - 0.18f), p.leftThreshold, 0.01f)
-        assertEquals(maxOf(c + 0.55f * (0.62f - c), c + 0.18f), p.rightThreshold, 0.01f)
-        // Preserved fields.
-        assertEquals(0.6f, p.upThreshold, 0f)
+        assertEquals(minOf(c - GazeSelectorImpl.THRESHOLD_FRACTION * (c - (-0.55f)), c - GazeSelectorImpl.MIN_THRESHOLD_OFFSET), p.leftThreshold, 0.01f)
+        assertEquals(maxOf(c + GazeSelectorImpl.THRESHOLD_FRACTION * (0.62f - c), c + GazeSelectorImpl.MIN_THRESHOLD_OFFSET), p.rightThreshold, 0.01f)
+        // Resting lookUp during CENTER was 0.05 -> calibrated upThreshold = coerceIn(0.05 + 0.16, 0.24, 0.42) = 0.24.
+        assertEquals(GazeSelectorImpl.MIN_UP_THRESHOLD, p.upThreshold, 0.01f)
+        // Preserved timing fields.
         assertEquals(800L, p.dwellDurationMs)
         assertEquals(1000L, p.centerSettleGraceMs)
         // Further feeds after completion just report done.
@@ -163,15 +164,75 @@ class GazeSelectorImplTest {
         while (ts <= 4_500L + 33L) {
             val g = when {
                 ts < 1500 -> 0f
-                ts < 3000 -> -0.1f // weak left excursion
-                else -> 0.1f // weak right excursion
+                ts < 3000 -> -0.08f // modest portrait-phone left excursion (0.50*0.08 = 0.04 < 0.06)
+                else -> 0.08f // modest portrait-phone right excursion
             }
             s.feedCalibrationFrame(frame(ts, g = g))
             ts += 33
         }
+        assertTrue(s.lastCalibrationValid)
         val p = s.getCalibrationProfile()
-        assertEquals(-0.18f, p.leftThreshold, 1e-4f)
-        assertEquals(0.18f, p.rightThreshold, 1e-4f)
+        assertEquals(-GazeSelectorImpl.MIN_THRESHOLD_OFFSET, p.leftThreshold, 1e-4f)
+        assertEquals(GazeSelectorImpl.MIN_THRESHOLD_OFFSET, p.rightThreshold, 1e-4f)
+    }
+
+    @Test
+    fun portraitPhoneScaleCalibrationReachesLeftRightAndUpRetry() {
+        val s = GazeSelectorImpl()
+        s.startCalibration()
+        var ts = 0L
+        while (ts <= 4_500L + 33L) {
+            val g = when {
+                ts < 1500 -> -0.04f
+                ts < 3000 -> -0.17f
+                else -> 0.09f
+            }
+            s.feedCalibrationFrame(frame(ts, g = g, up = 0.10f))
+            ts += 33
+        }
+        assertTrue(s.lastCalibrationValid)
+        val p = s.getCalibrationProfile()
+        assertEquals(-0.04f, p.centerBaseline, 1e-3f)
+        assertEquals(-0.105f, p.leftThreshold, 1e-3f)
+        assertEquals(0.025f, p.rightThreshold, 1e-3f)
+        assertEquals(0.26f, p.upThreshold, 1e-3f)
+
+        val d = Driver(s, ts = 10_000L)
+        // Look RIGHT at realistic phone excursion (+0.07): must confirm RIGHT.
+        val rightOut = d.run(1200) { frame(it, g = 0.07f, up = 0.10f) }
+        assertEquals(listOf(GazeZone.RIGHT), d.confirms(rightOut).map { it.second.confirmedZone })
+
+        // Wait past cooldown, look LEFT (-0.15): must confirm LEFT.
+        d.run(700) { frame(it, g = -0.04f, up = 0.10f) }
+        val leftOut = d.run(1200) { frame(it, g = -0.15f, up = 0.10f) }
+        assertEquals(listOf(GazeZone.LEFT), d.confirms(leftOut).map { it.second.confirmedZone })
+
+        // Wait past cooldown, look UP at realistic portrait lookUp (0.31): must confirm UP_RETRY.
+        d.run(700) { frame(it, g = -0.04f, up = 0.10f) }
+        val upOut = d.run(1200) { frame(it, g = -0.04f, up = 0.31f) }
+        assertEquals(listOf(GazeZone.UP_RETRY), d.confirms(upOut).map { it.second.confirmedZone })
+    }
+
+    @Test
+    fun calibrationRejectsFlatOrInvertedGazeAndKeepsPreviousProfile() {
+        for ((leftG, rightG) in listOf(0f to 0f, 0.2f to -0.2f, -0.01f to 0.01f)) {
+            val s = GazeSelectorImpl()
+            s.startCalibration()
+            var ts = 0L
+            while (ts <= 4_500L + 33L) {
+                val g = when {
+                    ts < 1500 -> 0f
+                    ts < 3000 -> leftG
+                    else -> rightG
+                }
+                s.feedCalibrationFrame(frame(ts, g = g))
+                ts += 33
+            }
+            assertFalse("expected invalid for left=$leftG right=$rightG", s.lastCalibrationValid)
+            assertEquals(GazeSelectorImpl.DEFAULT_PROFILE, s.getCalibrationProfile())
+            assertNotNull(s.lastCalibrationDiagnostics)
+            assertFalse(s.lastCalibrationDiagnostics!!.valid)
+        }
     }
 
     @Test
