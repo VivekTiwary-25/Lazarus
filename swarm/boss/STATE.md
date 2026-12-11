@@ -105,15 +105,14 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 32
-- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-12 01:06:33)
-- **Reason:** boss PC vivek-pc down (4m ago)
+- **Epoch:** 33
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-12 01:07:15)
+- **Reason:** boss PC utkarsh-pc down (5m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (0)
-- (none)
-
-### Queued / Running (3)
+### Waiting for Review (2)
 - `t261211-2241-e45a` (vivek-pc/codex-terra): ML-Python + Docs: Magnet-Word Analysis & 3-Way Comparison Harness (`magnet_word_eval.py`)
 - `t261212-0006-b47c` (vivek-pc/codex-luna): Safety P1 Fix: Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Race Tests
+
+### Queued / Running (1)
 - `t261212-0014-67f2` (vivek-pc/codex-luna): Safety P1 Fix (Take 2): Serialize Confirm/Undo FIFO Queue in LazarusViewModel + Verified Gradle Tests
