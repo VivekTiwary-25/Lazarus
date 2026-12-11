@@ -1,5 +1,12 @@
 # Lazarus Build Log & 02:30 IST Wake-Up Briefing (Dec 12, 2026)
 
+### Back From Break Summary (05:16 IST — Zero Phone Installs, `main` Untouched)
+1. **`release/v1-demo` (`f8e19f4`):** Merged `fix/gaze-calibration-and-zones` + Option A real-glass UI (`EmergencyMenuScreen` keeps Option A clay/glass + 48 dp Look-Up banner / 88 dp L/C/R cards); `282/282` Gradle tests, `50/50` Python tests, `6/6` preflight PASS with bundled models; APK staged at `%TEMP%\lazarus-release-v1-demo-debug.apk` (`168.4 MB`).
+2. **`feat/gaze-tuning` (`45baf56`):** Cut `headYawDeg` weight `-0.015f -> -0.003f` and `DEFAULT_PROFILE` horizontal `±0.35f -> ±0.12f`; `215/215` tests (`core-gaze 46`, `core-vision 21`, `app 148`), 10-seed Midas = `0` FP phone-scale (`σ=0.010, offset=±0.018`) / `2` FP high-noise stress (`σ=0.025, offset=±0.05`); `6/6` preflight PASS; APK staged at `%TEMP%\lazarus-feat-gaze-tuning-debug.apk`.
+3. **`feat/gaze-practice-mode` (`23e7c5c`):** Standalone in-app "Gaze Practice" from gear sheet (offline TTS prompts, real calibrated `GazeSelectorImpl`, 20 trials + 60 s Midas, saves JSON + `LAZARUS_GAZE_DIAG` to app storage, no laptop needed); `167/167` app tests (19 new), `6/6` preflight PASS; APK staged at `%TEMP%\lazarus-feat-gaze-practice-mode-debug.apk`.
+4. **Venue tooling (`feat/gaze-script-improvements` `5a66b89`, `feat/gaze-practice-analyzer` `352d5a7`):** `gaze_accuracy_test.py` dumps `LAZARUS_GAZE_DIAG` before every `logcat -c` and auto-opens Emergency tab (`53/53` tests); added `analyze_gaze_practice.py` log analyzer (`57/57` tests).
+5. **Phone-friendly PDF & docs (`docs/pitch-demo-handbook-pdf` `71a14af`, `docs/pitch-order-sync` `700248e`):** 15-page portrait PDF combining 3-min script (`i feel pain -> i want blanket -> call nurse please -> Emergency`), pitch cheatsheet & Judge Q&A with real numbers (`87.7%` Word Top-3 with LM) and 0 banned words at `docs/LAZARUS_DEMO_PITCH_HANDBOOK.pdf` & `%TEMP%\LAZARUS_DEMO_PITCH_HANDBOOK.pdf`.
+
 ### Branch ui/option-a-glass (Option A Real Glass UI)
 1. **What changed:** Option A "Warm Linen & Calm Teal" real glass + soft clay + post-confirm motion across Theme, Header, Word Mode, and Emergency Menu (Emergency: glass header/gaze frame, clay phrase cards + gaze pills, solid status strip).
 2. **Library + version:** `dev.chrisbanes.haze:haze:1.7.0` (Apache-2.0, API 31+ RenderEffect blur, API 28-30 solid fallback).
