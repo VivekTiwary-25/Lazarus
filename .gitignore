@@ -1,0 +1,35 @@
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+.idea/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+# Secrets
+.env
+.env.*
+!.env.example
+# Model binaries / personal recordings
+*.onnx
+*.onnx.data
+*.pt
+*.pth
+*.ckpt
+*.tflite
+*.task
+*.safetensors
+recordings/
+datasets/
+private-data/
+# OS
+.DS_Store
+Thumbs.db

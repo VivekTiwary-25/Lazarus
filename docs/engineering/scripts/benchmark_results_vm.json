@@ -1,0 +1,137 @@
+{
+  "exp1_dtw_scaling": {
+    "40_words_x5": {
+      "total_templates": 200,
+      "full_dtw_python_ms": 35.33,
+      "coarse_to_fine_top15_python_ms": 13.7,
+      "est_kotlin_jvm_speedup_note": "Pure Kotlin loop on Android ARM64 is typically 5-15x faster than CPython loops for scalar DP"
+    },
+    "100_words_x5": {
+      "total_templates": 500,
+      "full_dtw_python_ms": 84.33,
+      "coarse_to_fine_top15_python_ms": 13.87,
+      "est_kotlin_jvm_speedup_note": "Pure Kotlin loop on Android ARM64 is typically 5-15x faster than CPython loops for scalar DP"
+    }
+  },
+  "exp2_personal_classifier": {
+    "embedding_dim": 512,
+    "num_classes": 100,
+    "shots_per_class": 5,
+    "prototype_build_ms": 1.387,
+    "inference_per_word_ms": 0.0519,
+    "online_update_ms": 0.0476,
+    "memory_footprint_kb": 1200.0,
+    "sim_in_dist_mean_max_score": 0.11,
+    "sim_oov_mean_max_score": 0.113,
+    "note": "Synthetic embedding geometry validates O(1) ms latency & memory; real silent-speech accuracy MUST be measured on recorded team data."
+  },
+  "exp3_ctc_trie_beam": {
+    "frames": 75,
+    "vocab_size": 100,
+    "spm_tokens": 5049,
+    "beam_size": 12,
+    "decode_latency_ms": 6.24
+  },
+  "exp4_mouth_roi_preprocess": {
+    "input_resolution": "640x480 RGB",
+    "output_roi": "88x88 float32 grayscale (from 96x96 affine warp)",
+    "latency_per_frame_ms": 0.071,
+    "usb_raw_96x96_kbps_at_25fps": 225.0
+  },
+  "exp5_gaze_dwell_sim": {
+    "simulated_minutes": 2.0,
+    "fps": 30,
+    "injected_brief_edge_glances": 20,
+    "injected_natural_blinks": 34,
+    "dwell_threshold_ms": 733,
+    "false_positive_edge_picks": 0
+  },
+  "exp6_vocab_viseme_audit": {
+    "core_40_count": 40,
+    "core_40_unique_visemes": 35,
+    "core_40_collisions": {
+      "SAS": [
+        "need",
+        "less"
+      ],
+      "WAS": [
+        "want",
+        "wait"
+      ],
+      "KAS": [
+        "call",
+        "head"
+      ],
+      "SO": [
+        "no",
+        "now"
+      ],
+      "KOS": [
+        "hot",
+        "cold"
+      ]
+    },
+    "all_100_count": 100,
+    "all_100_unique_visemes": 81,
+    "all_100_collisions": {
+      "SAS": [
+        "need",
+        "less",
+        "sit"
+      ],
+      "WAS": [
+        "want",
+        "wait",
+        "what",
+        "when",
+        "read"
+      ],
+      "FAS": [
+        "feel",
+        "fan"
+      ],
+      "KAS": [
+        "call",
+        "head"
+      ],
+      "PAS": [
+        "pain",
+        "bed"
+      ],
+      "AS": [
+        "yes",
+        "eat"
+      ],
+      "SO": [
+        "no",
+        "now"
+      ],
+      "KOS": [
+        "hot",
+        "cold"
+      ],
+      "CAS": [
+        "chest",
+        "child"
+      ],
+      "SAKS": [
+        "light",
+        "tight",
+        "night"
+      ],
+      "SOS": [
+        "down",
+        "soon",
+        "loud"
+      ],
+      "SASAW": [
+        "sister",
+        "later"
+      ],
+      "SOSA": [
+        "today",
+        "done"
+      ]
+    }
+  }
+}

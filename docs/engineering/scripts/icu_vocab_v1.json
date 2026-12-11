@@ -1,0 +1,129 @@
+{
+  "schema_version": "1.0",
+  "project": "Lazarus HACK-Z 2026",
+  "core_40_words": [
+    "i", "you", "need", "want", "feel", "call", "help", "stop", "wait", "please",
+    "water", "pain", "nurse", "doctor", "family", "medicine", "breath", "blanket",
+    "pillow", "toilet", "food", "sleep", "cough", "suction",
+    "yes", "no", "hot", "cold", "tired", "better", "worse", "more", "less", "now",
+    "head", "chest", "throat", "stomach", "light", "music"
+  ],
+  "extended_60_words": [
+    "oxygen", "mouth", "dry", "itchy", "dizzy", "nausea", "fever", "bleeding",
+    "swollen", "tight", "tube", "mask", "bed", "chair", "up", "down",
+    "left", "right", "sit", "turn",
+    "mother", "father", "brother", "sister", "wife", "husband", "child", "friend",
+    "thank", "sorry", "love", "okay",
+    "what", "where", "when", "who", "why", "how", "time", "today",
+    "morning", "night", "soon", "later", "again", "done",
+    "open", "close", "wash", "wipe", "drink", "eat", "read", "phone",
+    "glasses", "fan", "window", "quiet", "loud", "home"
+  ],
+  "viseme_collision_pairs_core_40": [
+    ["need", "less"],
+    ["want", "wait"],
+    ["call", "head"],
+    ["no", "now"],
+    ["hot", "cold"]
+  ],
+  "emergency_phrases": [
+    {
+      "id": "P01",
+      "trigger_word": "pain",
+      "en-IN": "I am in pain.",
+      "hi-IN": "मुझे दर्द हो रहा है।",
+      "kn-IN": "ನನಗೆ ನೋವಾಗುತ್ತಿದೆ."
+    },
+    {
+      "id": "P02",
+      "trigger_word": "water",
+      "en-IN": "I need water.",
+      "hi-IN": "मुझे पानी चाहिए।",
+      "kn-IN": "ನನಗೆ ನೀರು ಬೇಕು."
+    },
+    {
+      "id": "P03",
+      "trigger_word": "nurse",
+      "en-IN": "Please call the nurse.",
+      "hi-IN": "कृपया नर्स को बुलाइए।",
+      "kn-IN": "ದಯವಿಟ್ಟು ನರ್ಸ್ ಅವರನ್ನು ಕರೆಯಿರಿ."
+    },
+    {
+      "id": "P04",
+      "trigger_word": "help",
+      "en-IN": "I need help right now.",
+      "hi-IN": "मुझे अभी मदद चाहिए।",
+      "kn-IN": "ನನಗೆ ಈಗಲೇ ಸಹಾಯ ಬೇಕು."
+    },
+    {
+      "id": "P05",
+      "trigger_word": "breath",
+      "en-IN": "I cannot breathe properly.",
+      "hi-IN": "मुझे सांस लेने में दिक्कत हो रही है।",
+      "kn-IN": "ನನಗೆ ಸರಿಯಾಗಿ ಉಸಿರಾಡಲು ಆಗುತ್ತಿಲ್ಲ."
+    },
+    {
+      "id": "P06",
+      "trigger_word": "blanket",
+      "en-IN": "I am cold, I need a blanket.",
+      "hi-IN": "मुझे ठंड लग रही है, कंबल चाहिए।",
+      "kn-IN": "ನನಗೆ ಚಳಿಯಾಗುತ್ತಿದೆ, ಕಂಬಳಿ ಬೇಕು."
+    },
+    {
+      "id": "P07",
+      "trigger_word": "toilet",
+      "en-IN": "I need to use the toilet.",
+      "hi-IN": "मुझे शौचालय जाना है।",
+      "kn-IN": "ನನಗೆ ಶೌಚಾಲಯಕ್ಕೆ ಹೋಗಬೇಕು."
+    },
+    {
+      "id": "P08",
+      "trigger_word": "family",
+      "en-IN": "Please call my family.",
+      "hi-IN": "कृपया मेरे परिवार को बुलाइए।",
+      "kn-IN": "ದಯವಿಟ್ಟು ನನ್ನ ಕುಟುಂಬದವರನ್ನು ಕರೆಯಿರಿ."
+    }
+  ],
+  "ngram_seed_sentences": [
+    "i need water",
+    "i need water please",
+    "i need blanket",
+    "i need pillow",
+    "i need medicine",
+    "i need help",
+    "i need help now",
+    "i need toilet",
+    "i need suction",
+    "i need food",
+    "i need sleep",
+    "i need doctor",
+    "i need nurse",
+    "i want water",
+    "i want blanket",
+    "i want sleep",
+    "i want music",
+    "i want family",
+    "i feel pain",
+    "i feel cold",
+    "i feel hot",
+    "i feel tired",
+    "i feel better",
+    "i feel worse",
+    "call nurse please",
+    "call doctor please",
+    "call family please",
+    "help me please",
+    "stop please",
+    "wait please",
+    "pain in chest",
+    "pain in head",
+    "pain in throat",
+    "pain in stomach",
+    "more water please",
+    "less light please",
+    "yes please",
+    "no thank you",
+    "i need oxygen",
+    "my mouth dry"
+  ]
+}
