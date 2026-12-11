@@ -40,7 +40,7 @@ class GazeFinishLineScenariosTest {
 
     @Test
     fun briefLeftOrRightGlanceArmsCentreBeforeSettleGrace() {
-        for (away in listOf(-0.8f, 0.8f)) {
+        for (away in listOf(-0.18f, 0.18f)) {
             val driver = Driver()
             assertCentreBlocked(driver.selection())
             repeat(5) { assertCentreBlocked(driver.selection()) }
@@ -58,34 +58,34 @@ class GazeFinishLineScenariosTest {
         // Either eyelid must gate selection, including asymmetric eye closures.
         for ((leftLid, rightLid) in listOf(0.9f to 0.9f, 0.9f to 0f, 0f to 0.9f)) {
             val driver = Driver()
-            val initial = driver.selection(x = -0.8f)
+            val initial = driver.selection(x = -0.18f)
             assertEquals(GazeZone.LEFT, initial.activeZone)
             assertEquals(0f, initial.dwellProgress, EPSILON)
-            repeat(15) { assertNull(driver.selection(x = -0.8f).confirmedZone) }
+            repeat(15) { assertNull(driver.selection(x = -0.18f).confirmedZone) }
             assertEquals(0.6f, driver.lastState.dwellProgress, EPSILON)
 
             // Six 30-ms gated frames = 180 ms. Closed-eye artefacts point RIGHT and UP.
             repeat(6) {
-                val blink = driver.selection(x = 0.8f, y = 0.9f, blinkLeft = leftLid, blinkRight = rightLid)
+                val blink = driver.selection(x = 0.18f, y = 0.9f, blinkLeft = leftLid, blinkRight = rightLid)
                 assertEquals(GazeZone.LEFT, blink.activeZone)
                 assertEquals(0.6f, blink.dwellProgress, EPSILON)
                 assertNull(blink.confirmedZone)
             }
             repeat(9) {
-                val resumed = driver.selection(x = -0.8f)
+                val resumed = driver.selection(x = -0.18f)
                 assertEquals(GazeZone.LEFT, resumed.activeZone)
                 assertNull(resumed.confirmedZone)
             }
             assertEquals(0.96f, driver.lastState.dwellProgress, EPSILON)
-            assertEquals(GazeZone.LEFT, driver.selection(x = -0.8f).confirmedZone)
+            assertEquals(GazeZone.LEFT, driver.selection(x = -0.18f).confirmedZone)
             assertEquals(listOf(GazeZone.LEFT), driver.selectionPicks)
-            repeat(10) { assertNull(driver.selection(x = -0.8f).confirmedZone) }
+            repeat(10) { assertNull(driver.selection(x = -0.18f).confirmedZone) }
         }
     }
 
     @Test
     fun sustainedLookUpRequestsRetryInsteadOfAnyWordCard() {
-        for (x in listOf(-0.8f, 0f, 0.8f)) {
+        for (x in listOf(-0.18f, 0f, 0.18f)) {
             val driver = Driver()
             val first = driver.selection(x = x, y = 0.8f)
             assertEquals(GazeZone.UP_RETRY, first.activeZone)
@@ -172,9 +172,9 @@ class GazeFinishLineScenariosTest {
             repeat(6) { assertCentreBlocked(driver.selection(jitter = true)) }
 
             val target = intended[index]
-            val x = if (target == GazeZone.LEFT) -0.8f else 0f
+            val x = if (target == GazeZone.LEFT) -0.18f else 0f
             if (target == GazeZone.CENTER) {
-                glanceAndReturnToCentre(driver, away = if (index == 0) 0.8f else -0.8f, jitter = true)
+                glanceAndReturnToCentre(driver, away = if (index == 0) 0.18f else -0.18f, jitter = true)
             } else {
                 enterZone(driver, target, x, jitter = true)
             }
@@ -194,17 +194,17 @@ class GazeFinishLineScenariosTest {
     fun singleFrameInactiveTransitionsCannotAccumulateLeftDwellAcrossSessions() {
         val driver = Driver()
         repeat(12) {
-            val entry = driver.selection(x = -0.8f)
+            val entry = driver.selection(x = -0.18f)
             assertEquals(GazeZone.LEFT, entry.activeZone)
             assertEquals(0f, entry.dwellProgress, EPSILON)
             assertNull(entry.confirmedZone)
-            repeat(15) { assertNull(driver.selection(x = -0.8f).confirmedZone) }
+            repeat(15) { assertNull(driver.selection(x = -0.18f).confirmedZone) }
             assertEquals(0.6f, driver.lastState.dwellProgress, EPSILON)
-            assertInactive(driver.selection(x = -0.8f, active = false))
+            assertInactive(driver.selection(x = -0.18f, active = false))
         }
         assertTrue(driver.selectionPicks.isEmpty())
-        assertEquals(0f, driver.selection(x = -0.8f).dwellProgress, EPSILON)
-        finishDwell(driver, GazeZone.LEFT, x = -0.8f)
+        assertEquals(0f, driver.selection(x = -0.18f).dwellProgress, EPSILON)
+        finishDwell(driver, GazeZone.LEFT, x = -0.18f)
         assertEquals(listOf(GazeZone.LEFT), driver.selectionPicks)
     }
 
@@ -212,7 +212,7 @@ class GazeFinishLineScenariosTest {
     fun rapidReentryOnCentreRevokesArmingAndPreviouslyAlmostCompleteDwell() {
         val driver = Driver()
         assertCentreBlocked(driver.selection())
-        glanceAndReturnToCentre(driver, away = 0.8f)
+        glanceAndReturnToCentre(driver, away = 0.18f)
         repeat(dwellFrames - 1) { assertNull(driver.selection().confirmedZone) }
         assertEquals(0.96f, driver.lastState.dwellProgress, EPSILON)
 
@@ -277,7 +277,7 @@ class GazeFinishLineScenariosTest {
         repeat(dwellFrames) { index ->
             if (withBlink && index == 15) {
                 repeat(6) {
-                    val blink = driver.selection(x = 0.8f, y = 0.8f, blinkLeft = 0.9f, blinkRight = 0.9f)
+                    val blink = driver.selection(x = 0.18f, y = 0.8f, blinkLeft = 0.9f, blinkRight = 0.9f)
                     assertEquals(target, blink.activeZone)
                     assertEquals(0.6f, blink.dwellProgress, EPSILON)
                     assertNull(blink.confirmedZone)
@@ -352,6 +352,6 @@ class GazeFinishLineScenariosTest {
     companion object {
         private const val STEP_MS = 30L
         private const val EPSILON = 0.00001f
-        private val JITTER = floatArrayOf(-0.03f, 0.01f, 0.03f, -0.02f, 0f, 0.02f, -0.01f)
+        private val JITTER = floatArrayOf(-0.01f, 0.003f, 0.01f, -0.007f, 0f, 0.007f, -0.003f)
     }
 }

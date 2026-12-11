@@ -558,18 +558,19 @@ class GazeSelectorImpl(
 
     companion object {
         const val DEFAULT_UP_THRESHOLD = 0.30f
+        const val HEAD_YAW_WEIGHT = 0.003f
 
         val DEFAULT_PROFILE: GazeCalibrationProfile = GazeCalibrationProfile(
             centerBaseline = 0f,
-            leftThreshold = -0.35f,
-            rightThreshold = 0.35f,
+            leftThreshold = -0.12f,
+            rightThreshold = 0.12f,
             upThreshold = DEFAULT_UP_THRESHOLD,
         )
 
-        /** Un-smoothed fused horizontal gaze: `0.55*iris + 0.45*(lookRight-lookLeft) - 0.015*yawDeg`. */
+        /** Un-smoothed fused horizontal gaze: `0.55*iris + 0.45*(lookRight-lookLeft) - 0.003*yawDeg`. */
         fun rawFusedGaze(frame: GazeRawFrame): Float {
             val blendGaze = frame.lookRightBlendshape - frame.lookLeftBlendshape
-            return 0.55f * frame.irisHorizontalRatio + 0.45f * blendGaze - 0.015f * frame.headYawDeg
+            return 0.55f * frame.irisHorizontalRatio + 0.45f * blendGaze - HEAD_YAW_WEIGHT * frame.headYawDeg
         }
 
         const val EMA_BETA = 0.35f
