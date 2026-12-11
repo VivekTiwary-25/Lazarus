@@ -3,8 +3,8 @@
   "boss": "utkarsh-pc/claude",
   "backup_order": [
     "vivek-pc/neon",
-    "utkarsh-pc/claude",
-    "utkarsh-pc/codex-sol"
+    "utkarsh-pc/utkarsh-neon",
+    "utkarsh-pc/claude"
   ],
   "since": 1796999197.7471585,
   "switched_by": "auto:vivek-pc",
