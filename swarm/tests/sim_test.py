@@ -461,7 +461,7 @@ def main():
                     "waiting_review": 1,
                 },
                 "utkarsh-pc": {
-                    "machine": "utkarsh-pc", "ts": now_t - 120, "net_ok": True,
+                    "machine": "utkarsh-pc", "ts": now_t - (config.settings()["peer_dead_sec"] + 30), "net_ok": True,
                     "workers": [{"name": "fake", "state": "idle", "task": None, "remaining_pct": 90}],
                     "queued": {"fake": 0},
                     "waiting_review": 0,
@@ -483,7 +483,9 @@ def main():
         # ---------- 8. Automatic boss failover when boss PC goes DOWN ----------
         os.environ["SWARM_HOME"] = str(pcs["utkarsh-pc"])
         util.set_active_swarm("hack")
-        dead_hb = {"machine": "vivek-pc", "os": "linux", "ts": time.time() - 200, "version": "test1234",
+        s_fail = config.settings()
+        dead_boss_age = max(s_fail["boss_dead_sec"], s_fail["peer_stale_sec"]) + 30
+        dead_hb = {"machine": "vivek-pc", "os": "linux", "ts": time.time() - dead_boss_age, "version": "test1234",
                    "pid": 1, "started": time.time() - 600, "net_ok": True, "git": {},
                    "workers": [{"name": "fake", "harness": "fake", "model": "fake/fake", "enabled": True,
                                 "state": "idle", "task": None, "remaining_pct": 90, "resets_at": None, "problem": None}],
@@ -539,9 +541,10 @@ def main():
         listener.STATES.clear()
         listener._sync_states(workers_u)
         listener.CTX["move_at"] = {}
+        stale_age = settings["peer_stale_sec"] + 30
         hbs_stale = {
             "vivek-pc": {
-                "machine": "vivek-pc", "ts": now_m - 100, "net_ok": True,  # 75 <= 100 <= 240 (stale, not yet dead)
+                "machine": "vivek-pc", "ts": now_m - stale_age, "net_ok": True,  # stale, not yet dead
                 "workers": [{"name": "fake", "harness": "fake", "model": "fake/fake", "enabled": True,
                              "state": "busy", "task": {"id": tid_r, "title": "Already running", "started": now_m - 120},
                              "remaining_pct": 90, "resets_at": None, "problem": None}],
@@ -563,9 +566,9 @@ def main():
         ok("already-running task waits until peer_dead_sec",
            tid_r in remaining_at_stale, f"still_on_vivek={remaining_at_stale}")
 
-        # Now age vivek-pc past peer_dead_sec (300s > 240s) -> running task MUST now move!
+        # Now age vivek-pc past peer_dead_sec -> running task MUST now move!
         hbs_dead = dict(hbs_stale)
-        hbs_dead["vivek-pc"] = dict(hbs_stale["vivek-pc"], ts=now_m - 300)
+        hbs_dead["vivek-pc"] = dict(hbs_stale["vivek-pc"], ts=now_m - (settings["peer_dead_sec"] + 60))
         listener._move_dead_machines("utkarsh-pc", workers_u, hbs_dead, settings, now_m, True, set())
         remaining_at_dead = {p.stem for p in tasks.queued("vivek-pc", "fake")}
         all_after_dead = {p.stem: p.parent.parent.name for p in tasks.all_queue_files()}
