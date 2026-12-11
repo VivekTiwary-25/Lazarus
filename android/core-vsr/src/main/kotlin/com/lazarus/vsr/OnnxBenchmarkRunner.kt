@@ -91,8 +91,15 @@ class OnnxBenchmarkRunner(private val extractor: VisualEmbeddingExtractor) {
     }
 }
 
-fun runAssetBenchmark(context: Context, assetPath: String, warmup: Int = 3, runs: Int = 20): OnnxBenchResult {
-    val encoder = OnnxVisualEncoder(context, listOf(assetPath))
+fun runAssetBenchmark(
+    context: Context,
+    assetPath: String,
+    warmup: Int = 3,
+    runs: Int = 20,
+    intraOpThreads: Int = 4,
+    useXnnpack: Boolean = true,
+): OnnxBenchResult {
+    val encoder = OnnxVisualEncoder(context, listOf(assetPath), intraOpThreads, useXnnpack)
     return try {
         OnnxBenchmarkRunner(encoder).runBenchmark(warmup, runs)
     } finally {
