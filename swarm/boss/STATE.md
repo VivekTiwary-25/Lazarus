@@ -12,7 +12,8 @@
 
 | # | Core Gate Item | Status | Owner |
 |---|---|---|---|
-| 1 | 5 s gaze calibration | In progress (`:core-gaze` queued) | `utkarsh-pc/claude` |
+| 0 | Step 3 Data Recorder (`RecorderScreen` + `ClipRecordingStore`) | **DONE & VERIFIED ON `RMX3392`** (`1827 ms` cold launch, MediaPipe GPU live) | Orchestrator (`vivek-pc/neon`) |
+| 1 | 5 s gaze calibration | Running (`t261211-1854-606d` on `utkarsh-pc/claude`) | `utkarsh-pc/claude` |
 | 2 | Emergency card speaks offline on tap / full dwell (EN/HI/KN) | Tap **DONE on `RMX3392`** (24 Piper/MMS WAVs); dwell pending Step 6 | Done (tap) / Batch 2 (dwell) |
 | 3 | Word mode: `"I" -> "need" -> "blanket"`, Top-3 (Top-1 centre), gaze + Centre Re-Arm Rule, N-gram LM, explicit Speak chip | In progress (Batch 1 parallel tracks) | Orchestrator + all workers |
 | 4 | Learning loop: "Learning your lips" meter rises & hard word becomes right | In progress (`:core-vsr` Room + prototype) | `vivek-pc/codex-*` |
@@ -82,16 +83,18 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 ---
 
-## 6. Open Problems / Notes
+## 6. Review Log & Open Problems
 
-1. `utkarsh-pc/neon` is not registered in `swarm/config/machines/utkarsh-pc.json` yet — routed Word Mode UI widgets to `utkarsh-pc/codex-sol` so nothing stalls; can switch/add `utkarsh-pc/neon` once Utkarsh runs `swarm add agy` / setup.
-2. Offline arbitrary Kannada sentences in Word Mode (beyond Emergency WAVs) still need `kn-IN` Google Speech offline pack on `RMX3392` if desired.
-3. No `.task`, `.onnx`, or raw face recordings are ever committed to git (model staging scripts: `android/scripts/download_models.ps1`).
+- **Review Round 1 (18:59):** Rejected `t261211-1855-36b7`, `t261211-1855-939f`, `t261211-1855-34fc` (all 3 stopped on stale pre-work gate in `AGENTS.md`/`OPEN_DECISIONS.md`/`README.md` with zero code edits). Cleared gate with Vivek's authorization on `main` and requeued all 3 immediately (`4385 -> vivek-pc/codex-luna`, `3d4a -> vivek-pc/codex-terra`, plus `utkarsh-pc/codex-terra`).
+- **Open Problems:**
+  1. `utkarsh-pc/neon` is not registered in `swarm/config/machines/utkarsh-pc.json` yet — routed Word Mode UI widgets to `utkarsh-pc/codex-sol`.
+  2. Offline arbitrary Kannada sentences in Word Mode still need `kn-IN` Google Speech offline pack on `RMX3392` (Emergency Kannada works 100% offline via bundled MMS WAVs).
+  3. Ready for Vivek's recording session in the live Recorder tab on `RMX3392` whenever ready (40 Core words × 5 Train + 2 Test + OOV).
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
 - **Epoch:** 2
-- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-11 18:55:42)
+- **Current boss:** `vivek-pc/neon` (switched from `vivek-pc/neon` at 2026-12-11 19:00:22)
 - **Reason:** handover notes updated
 - **Backup order:** vivek-pc/neon, utkarsh-pc/claude, utkarsh-pc/codex-sol
 
@@ -102,7 +105,7 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 - `t261211-1854-606d` (utkarsh-pc/claude): Core-Gaze: GazeSelectorImpl + Centre Re-Arm + 5s calib
 - `t261211-1854-8080` (utkarsh-pc/codex-luna): Core-LM: IcuNgramLm trigram predictor + Undo
 - `t261211-1854-857e` (vivek-pc/codex-sol): Core-VSR: Engine B DTW + PersonalClassifier + OOV gate
-- `t261211-1855-34fc` (utkarsh-pc/codex-terra): ML-Python: Real-clip eval_suite.py + OOV calibrator
-- `t261211-1855-36b7` (vivek-pc/codex-luna): Core-VSR: Room DAO + PersonalizationRepository + Undo
 - `t261211-1855-60bc` (utkarsh-pc/codex-sol): App UI: Hero WordModeWidgets + CalibrationOverlay
-- `t261211-1855-939f` (vivek-pc/codex-terra): Core-VSR: Engine A 29-frame preprocessor + ONNX wrapper
+- `t261211-1859-3d4a` (vivek-pc/codex-terra): Core-VSR: Engine A 29-frame preprocessor + ONNX wrapper
+- `t261211-1859-4385` (vivek-pc/codex-luna): Core-VSR: Room DAO + PersonalizationRepository + Undo
+- `t261211-1900-ae3a` (utkarsh-pc/codex-terra): ML-Python: Real-clip eval_suite.py + OOV calibrator
