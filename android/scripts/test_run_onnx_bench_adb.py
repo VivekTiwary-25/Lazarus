@@ -1,10 +1,17 @@
+import io
+import json
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 from android.scripts.run_onnx_bench_adb import (
     _collect_bench_payloads,
     _run,
     build_adb_command,
+    main,
     parse_bench_lines,
+    parse_ep_info,
     render_markdown,
     validate_results,
 )
@@ -21,6 +28,98 @@ class OnnxBenchAdbTests(unittest.TestCase):
         "medianMs=6.100000 p90Ms=7.100000 minMs=5.800000 maxMs=7.600000 "
         "dim=768 norm=0.999900"
     )
+
+    def test_parse_ep_info_cpu(self):
+        logcat = (
+            "12-11 19:20:00.000 123 456 I LAZARUS_ONNX: Visual encoder ready "
+            "model=models/vsr_encoder_int8.onnx ep=CPU threads=4"
+        )
+        self.assertEqual(
+            {"model": "models/vsr_encoder_int8.onnx", "ep": "CPU", "threads": 4},
+            parse_ep_info(logcat),
+        )
+
+    def test_parse_ep_info_xnnpack(self):
+        logcat = (
+            "I/LAZARUS_ONNX: Visual encoder ready "
+            "model=models/vsr_encoder_fp32.onnx ep=XNNPACK threads=2"
+        )
+        self.assertEqual(
+            {"model": "models/vsr_encoder_fp32.onnx", "ep": "XNNPACK", "threads": 2},
+            parse_ep_info(logcat),
+        )
+
+    def test_parse_ep_info_picks_latest(self):
+        for first, last in (("CPU", "XNNPACK"), ("XNNPACK", "CPU")):
+            with self.subTest(last=last):
+                logcat = (
+                    f"I LAZARUS_ONNX: Visual encoder ready model=old.onnx ep={first} threads=2\n"
+                    f"I LAZARUS_ONNX: Visual encoder ready model=new.onnx ep={last} threads=4\n"
+                    "I LAZARUS_ONNX: Visual encoder ready model=incomplete.onnx ep=CPU\n"
+                )
+                self.assertEqual(
+                    {"model": "new.onnx", "ep": last, "threads": 4},
+                    parse_ep_info(logcat),
+                )
+
+    def test_parse_ep_info_absent(self):
+        for logcat in ("", self.INT8, "I LAZARUS_ONNX: initializing encoder"):
+            with self.subTest(logcat=logcat):
+                self.assertIsNone(parse_ep_info(logcat))
+
+    def test_main_keeps_markdown_and_adds_only_optional_ep_metadata(self):
+        for ep, json_flag in ((None, "--out-json"), ("CPU", "--out-json"),
+                              ("XNNPACK", "--json-out")):
+            with self.subTest(ep=ep), tempfile.TemporaryDirectory() as directory:
+                json_path = Path(directory) / "benchmark.json"
+                md_path = Path(directory) / "benchmark.md"
+                ep_line = (
+                    f"I LAZARUS_ONNX: Visual encoder ready model=models/encoder.onnx "
+                    f"ep={ep} threads=4\n"
+                ) if ep else ""
+
+                def adb(args, **kwargs):
+                    if args == ["logcat", "-c"]:
+                        stdout = ""
+                    elif args[:3] == ["shell", "am", "start"]:
+                        stdout = "WaitTime: 1496\n"
+                    elif args[:2] == ["logcat", "-d"]:
+                        stdout = self.INT8
+                        if "LAZARUS_ONNX:I" in args:
+                            stdout = ep_line + stdout
+                    elif args == ["shell", "getprop", "ro.product.model"]:
+                        stdout = "RMX3392\n"
+                    elif args == ["shell", "getprop", "ro.build.version.release"]:
+                        stdout = "14\n"
+                    else:
+                        self.fail(f"Unexpected adb command: {args}")
+                    return subprocess.CompletedProcess(args, 0, stdout, "")
+
+                with patch("android.scripts.run_onnx_bench_adb._adb", side_effect=adb), \
+                        patch("sys.stdout", new_callable=io.StringIO) as stdout, \
+                        patch("sys.stderr", new_callable=io.StringIO) as stderr:
+                    status = main(["--serial", "test-device", json_flag, str(json_path),
+                                   "--out-md", str(md_path)])
+
+                self.assertEqual(0, status)
+                expected_markdown = render_markdown(
+                    parse_bench_lines(self.INT8), device_model="RMX3392",
+                    android_version="14", wait_time_ms=1496,
+                )
+                self.assertEqual(expected_markdown, stdout.getvalue())
+                self.assertEqual(expected_markdown, md_path.read_text(encoding="utf-8"))
+                report = json.loads(json_path.read_text(encoding="utf-8"))
+                expected_report = {
+                    "serial": "test-device", "deviceModel": "RMX3392",
+                    "androidVersion": "14", "waitTimeMs": 1496,
+                    "results": parse_bench_lines(self.INT8), "errors": [], "passed": True,
+                }
+                if ep:
+                    expected_report["executionProvider"] = {
+                        "model": "models/encoder.onnx", "ep": ep, "threads": 4,
+                    }
+                self.assertEqual(expected_report, report)
+                self.assertEqual(f"# EP: {ep} (threads=4)\n" if ep else "", stderr.getvalue())
 
     def test_collects_default_threadtime_logcat_format(self):
         logcat = "12-11 19:20:00.000 123 456 I LAZARUS_BENCH: " + self.FP32

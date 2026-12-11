@@ -22,6 +22,10 @@ BENCH_RE = re.compile(
 )
 CRASH_RE = re.compile(r"FATAL EXCEPTION|AndroidRuntime", re.IGNORECASE)
 WAIT_RE = re.compile(r"^WaitTime:\s*(\d+)\s*$", re.MULTILINE)
+EP_RE = re.compile(
+    r"\bVisual encoder ready model=(\S+) ep=(\S+) threads=(\d+)[ \t\r]*$",
+    re.MULTILINE,
+)
 
 
 def build_adb_command(
@@ -36,6 +40,17 @@ def build_adb_command(
         command.extend(["-s", serial])
     command.extend(args)
     return command
+
+
+def parse_ep_info(logcat: str) -> dict[str, Any] | None:
+    """Return the latest complete visual encoder execution-provider information."""
+    latest = None
+    for match in EP_RE.finditer(logcat):
+        latest = match
+    if latest is None:
+        return None
+    model, ep, threads = latest.groups()
+    return {"model": model, "ep": ep, "threads": int(threads)}
 
 
 def parse_bench_lines(logcat: str) -> list[dict[str, Any]]:
@@ -138,7 +153,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--adb-host")
     parser.add_argument("--adb-port", type=int, default=5037)
     parser.add_argument("--timeout", type=float, default=90)
-    parser.add_argument("--out-json", type=Path)
+    parser.add_argument("--out-json", "--json-out", dest="out_json", type=Path)
     parser.add_argument("--out-md", type=Path)
     options = parser.parse_args(argv)
     if options.timeout <= 0:
@@ -160,7 +175,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         deadline = time.monotonic() + options.timeout
         logcat = ""
         while time.monotonic() < deadline:
-            captured = _adb(["logcat", "-d", "-s", "LAZARUS_BENCH:I", "AndroidRuntime:E"],
+            captured = _adb(["logcat", "-d", "-s", "LAZARUS_BENCH:I", "LAZARUS_ONNX:I",
+                             "AndroidRuntime:E"],
                             adb_host=options.adb_host, adb_port=options.adb_port,
                             serial=options.serial, timeout=min(15, max(1, deadline - time.monotonic())))
             if captured.returncode:
@@ -170,6 +186,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 break
             time.sleep(min(1, max(0, deadline - time.monotonic())))
         results = parse_bench_lines(_collect_bench_payloads(logcat))
+        ep_info = parse_ep_info(logcat)
         errors = validate_results(results, logcat)
         if not results:
             errors.append("benchmark timed out before producing a result")
@@ -184,14 +201,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         markdown = render_markdown(results, device_model=device_model,
                                    android_version=android_version, wait_time_ms=wait_time_ms)
         print(markdown, end="")
+        if ep_info is not None:
+            print(f"# EP: {ep_info['ep']} (threads={ep_info['threads']})", file=sys.stderr)
         if errors:
             print("FAIL: " + "; ".join(errors), file=sys.stderr)
         if options.out_json:
-            options.out_json.write_text(json.dumps({
+            report = {
                 "serial": options.serial, "deviceModel": device_model,
                 "androidVersion": android_version, "waitTimeMs": wait_time_ms,
                 "results": results, "errors": errors, "passed": not errors,
-            }, indent=2) + "\n", encoding="utf-8")
+            }
+            if ep_info is not None:
+                report["executionProvider"] = ep_info
+            options.out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         if options.out_md:
             options.out_md.write_text(markdown, encoding="utf-8")
         return 1 if errors else 0
