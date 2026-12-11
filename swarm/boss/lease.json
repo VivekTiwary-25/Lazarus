@@ -1,12 +1,12 @@
 {
-  "epoch": 3,
-  "boss": "utkarsh-pc/claude",
+  "epoch": 4,
+  "boss": "vivek-pc/neon",
   "backup_order": [
     "vivek-pc/neon",
     "utkarsh-pc/utkarsh-neon",
     "utkarsh-pc/claude"
   ],
-  "since": 1796999197.7471585,
+  "since": 1797002670.90504,
   "switched_by": "auto:vivek-pc",
-  "reason": "boss vivek-pc/neon at 7% (Gemini Models 5h)"
+  "reason": "boss PC utkarsh-pc down (3m ago)"
 }

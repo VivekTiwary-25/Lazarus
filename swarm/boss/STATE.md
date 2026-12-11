@@ -105,16 +105,23 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 3
-- **Current boss:** `utkarsh-pc/claude` (switched from `vivek-pc/neon` at 2026-12-11 19:56:38)
-- **Reason:** boss vivek-pc/neon at 7% (Gemini Models 5h)
-- **Backup order:** vivek-pc/neon, utkarsh-pc/claude, utkarsh-pc/codex-sol
+- **Epoch:** 4
+- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/claude` at 2026-12-11 20:54:31)
+- **Reason:** boss PC utkarsh-pc down (3m ago)
+- **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (1)
-- `t261211-1946-bb92` (utkarsh-pc/utkarsh-neon): App: Unit Tests for VocabRepository & Multilingual Sentence Formatting (`:app`)
+### Waiting for Review (10)
+- `t261211-2024-a24f` (vivek-pc/codex-sol): MainActivity piece 1: LazarusRuntime
+- `t261211-2025-b01a` (utkarsh-pc/codex-luna): MainActivity piece 3: ModeFrameRouter
+- `t261211-2025-f749` (vivek-pc/codex-terra): MainActivity piece 2: DiagnosticsHost
+- `t261211-2026-46e1` (vivek-pc/codex-luna): smoke_e2e_core update
+- `t261211-2042-83ee` (utkarsh-pc/utkarsh-neon): REVIEW a24f
+- `t261211-2042-8802` (vivek-pc/codex-terra): Core-VSR: Build 40-Word End-to-End Integration, Personalization Recovery & Undo Stress Tests
+- `t261211-2042-ef82` (utkarsh-pc/claude): REVIEW f749
+- `t261211-2043-109f` (vivek-pc/codex-sol): HI/KN seed sentence templates
+- `t261211-2043-9c9a` (vivek-pc/codex-luna): REVIEW b01a
+- `t261211-2044-9ac2` (utkarsh-pc/codex-luna): Draft DEMO_RUNBOOK
 
-### Queued / Running (4)
-- `t261211-1951-ccf7` (vivek-pc/codex-sol): App UI: Wire Hero Dwell Widgets & Calibration Overlay into `WordModeScreen.kt` (`:app`)
-- `t261211-1951-dc7d` (vivek-pc/codex-luna): Core-VSR: Build 40-Word End-to-End Integration, Personalization Recovery & Undo Stress Tests
-- `t261211-1952-71eb` (utkarsh-pc/claude): App: Wire CalibrationProfileStore, GazeTelemetryLogger & Latency Tracking into `LazarusViewModel.kt` (`:app`)
-- `t261211-1953-95a2` (vivek-pc/codex-terra): App: Build Tested `EmergencyGazeDriver` Wiring GazeSelector + EmergencyGazePager + GazeTelemetryLogger (`:app`)
+### Queued / Running (2)
+- `t261211-2049-3b12` (utkarsh-pc/codex-sol): REVIEW 8802
+- `t261211-2050-010c` (utkarsh-pc/codex-terra): REVIEW 9ac2
