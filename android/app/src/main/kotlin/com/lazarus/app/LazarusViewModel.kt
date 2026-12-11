@@ -1,0 +1,533 @@
+package com.lazarus.app
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.lazarus.app.data.VocabRepository
+import com.lazarus.contracts.CalibrationStep
+import com.lazarus.contracts.CapturedClip
+import com.lazarus.contracts.FrameTelemetry
+import com.lazarus.contracts.GazeUiState
+import com.lazarus.contracts.GazeZone
+import com.lazarus.contracts.LazarusEvent
+import com.lazarus.contracts.LazarusFsmState
+import com.lazarus.contracts.LazarusMode
+import com.lazarus.contracts.LazarusUiState
+import com.lazarus.contracts.SupportedLocale
+import com.lazarus.contracts.VsrEngineMode
+import com.lazarus.contracts.VsrPredictionResult
+import com.lazarus.contracts.WordVsrEngine
+import com.lazarus.gaze.GazeSelectorImpl
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Pure-Kotlin Lazarus finite state machine + safety orchestration (host-JVM testable).
+ *
+ * Locked safety invariants enforced here:
+ * - Lip V-VAD clips are accepted ONLY while `fsmState.isLipVadEnabled`; gaze candidate
+ *   confirmation runs ONLY while in [LazarusFsmState.GAZE_CONFIRMING]. Never both.
+ * - Centre Re-Arm Rule: dwell is reset on every entry into GAZE_CONFIRMING (delegated to
+ *   [GazeSelectorImpl]), so resting eyes on Centre never auto-confirm Top-1.
+ * - Card mapping: CENTER -> index 0, LEFT -> 1, RIGHT -> 2, UP_RETRY -> Retry (learns nothing).
+ * - Confirming a word NEVER speaks. Word Mode speaks only on explicit [LazarusEvent.SpeakRequested]
+ *   (tap, or hands-free Look-Up dwell on the Speak chip) with a non-empty sentence.
+ * - Emergency phrases speak immediately on explicit selection; mode changes never speak.
+ *
+ * Thread-safety: all public entry points serialise on an internal lock, so camera-analyzer
+ * telemetry and UI events may arrive on different threads. `onSpeak` is invoked under that
+ * lock; it must only enqueue speech (not block) and may call back into [onEvent].
+ */
+class LazarusStateController(
+    private val vsrEngine: WordVsrEngine,
+    private val gazeSelector: GazeSelectorImpl = GazeSelectorImpl(),
+    private val onSpeak: (text: String, locale: SupportedLocale, phraseId: String?) -> Unit,
+    private val scope: CoroutineScope,
+    private val userId: String = "vivek",
+    private val activeVocabIds: List<String> = emptyList(),
+    private val notSureDisplayMs: Long = NOT_SURE_DISPLAY_MS,
+    private val speakingTimeoutMs: Long = SPEAKING_TIMEOUT_MS,
+) {
+    private val lock = Any()
+    private val engineMutex = Mutex()
+
+    private val _uiState = MutableStateFlow(LazarusUiState())
+    val uiState: StateFlow<LazarusUiState> = _uiState.asStateFlow()
+
+    private val _speakChipGazeProgress = MutableStateFlow(0f)
+    /** Hands-free Speak chip dwell ring, `0f..1f`. Always `0f` when the sentence is empty. */
+    val speakChipGazeProgress: StateFlow<Float> = _speakChipGazeProgress.asStateFlow()
+
+    /** Embeddings of the prediction currently shown as Top-3 cards (needed for learning). */
+    private var pendingPrediction: VsrPredictionResult.Candidates? = null
+    private var notSureJob: Job? = null
+    private var speakingJob: Job? = null
+    /** Incremented whenever the FSM leaves INFERRING, so stale predictions are dropped. */
+    private var inferenceGeneration = 0L
+
+    private val state: LazarusUiState get() = _uiState.value
+
+    private inline fun mutate(block: (LazarusUiState) -> LazarusUiState) {
+        _uiState.value = block(_uiState.value)
+    }
+
+    // =================================================================== telemetry
+
+    fun onTelemetry(frame: FrameTelemetry): Unit = synchronized(lock) {
+        mutate {
+            it.copy(
+                faceDetected = frame.faceDetected,
+                lipsTracked = frame.lipsTracked,
+                eyesTracked = frame.eyesTracked,
+            )
+        }
+
+        if (!frame.faceDetected) {
+            gazeSelector.onFaceLost()
+            _speakChipGazeProgress.value = 0f
+            if (state.fsmState == LazarusFsmState.GAZE_CONFIRMING) {
+                mutate { it.copy(gazeState = idleGazeState(it.gazeState.centerArmed)) }
+            }
+            return
+        }
+
+        val gaze = frame.gazeRawSignal
+        if (gaze == null) {
+            if (state.sentenceWords.isEmpty()) _speakChipGazeProgress.value = 0f
+            return
+        }
+
+        when (state.fsmState) {
+            LazarusFsmState.CALIBRATING -> {
+                val progress = gazeSelector.feedCalibrationFrame(gaze)
+                if (progress >= 1f) {
+                    finishCalibration()
+                } else {
+                    mutate {
+                        it.copy(
+                            calibrationStep = gazeSelector.currentCalibrationStep,
+                            calibrationProgress = progress,
+                        )
+                    }
+                }
+            }
+
+            LazarusFsmState.LISTENING_LIPS -> {
+                val chipEnabled = state.mode == LazarusMode.WORD_MODE &&
+                    state.sentenceWords.isNotEmpty() && !state.isSpeaking
+                val chip = gazeSelector.processSpeakChipFrame(gaze, chipEnabled)
+                if (!chipEnabled) {
+                    _speakChipGazeProgress.value = 0f
+                } else if (chip.confirmedZone == GazeZone.UP_RETRY) {
+                    _speakChipGazeProgress.value = 0f
+                    onEvent(LazarusEvent.SpeakRequested)
+                } else {
+                    _speakChipGazeProgress.value = chip.dwellProgress.coerceIn(0f, 1f)
+                }
+            }
+
+            LazarusFsmState.GAZE_CONFIRMING -> {
+                _speakChipGazeProgress.value = 0f
+                if (state.mode != LazarusMode.WORD_MODE) return
+                val g = gazeSelector.processFrame(gaze, selectionActive = true)
+                mutate { it.copy(gazeState = g) }
+                when (g.confirmedZone) {
+                    GazeZone.CENTER -> confirmByGaze(0)
+                    GazeZone.LEFT -> confirmByGaze(1)
+                    GazeZone.RIGHT -> confirmByGaze(2)
+                    GazeZone.UP_RETRY -> onEvent(LazarusEvent.RetryRequested)
+                    GazeZone.NONE, null -> Unit
+                }
+            }
+
+            else -> {
+                // Gaze selection is disabled in every other state (mutual exclusion).
+                _speakChipGazeProgress.value = 0f
+                gazeSelector.processFrame(gaze, selectionActive = false)
+            }
+        }
+    }
+
+    private fun confirmByGaze(index: Int) {
+        if (index < state.top3Candidates.size) {
+            onEvent(LazarusEvent.CardConfirmed(index, viaTouch = false))
+        } else {
+            // Picked an empty card slot: ignore and require a fresh dwell.
+            gazeSelector.resetDwell()
+        }
+    }
+
+    // =================================================================== events
+
+    fun onEvent(event: LazarusEvent): Unit = synchronized(lock) {
+        when (event) {
+            LazarusEvent.StartCalibration -> startCalibration()
+            is LazarusEvent.CalibrationCompleted -> {
+                gazeSelector.setCalibration(event.profile)
+                finishCalibration()
+            }
+            LazarusEvent.VadSpeechStarted -> {
+                if (state.fsmState == LazarusFsmState.LISTENING_LIPS && state.mode == LazarusMode.WORD_MODE) {
+                    cancelNotSure()
+                    _speakChipGazeProgress.value = 0f
+                    mutate { it.copy(fsmState = LazarusFsmState.CAPTURING_WORD, notSureReason = null) }
+                }
+            }
+            is LazarusEvent.ClipCaptured -> onClipCaptured(event.clip)
+            is LazarusEvent.PredictionReady -> onPrediction(event.result)
+            is LazarusEvent.CardConfirmed -> confirmCard(event.candidateIndex)
+            LazarusEvent.RetryRequested -> retry()
+            LazarusEvent.UndoRequested -> undo()
+            LazarusEvent.SpeakRequested -> speakSentence()
+            LazarusEvent.SpeechFinished -> speechFinished()
+            is LazarusEvent.EmergencyPhraseSelected -> speakEmergency(event.phraseId, event.spokenText)
+            is LazarusEvent.LocaleChanged -> mutate { it.copy(locale = event.locale) }
+            is LazarusEvent.ModeChanged -> changeMode(event.mode)
+            is LazarusEvent.UsbConnectionChanged -> mutate { it.copy(usbConnected = event.connected) }
+            is LazarusEvent.AdvancedResultReceived -> mutate {
+                it.copy(
+                    advancedReviewWords = event.result.words,
+                    advancedReviewIndex = if (event.result.words.isEmpty()) -1 else 0,
+                )
+            }
+        }
+    }
+
+    /** Skip gaze calibration and use [GazeSelectorImpl.DEFAULT_PROFILE]. */
+    fun skipCalibration(): Unit = synchronized(lock) {
+        gazeSelector.setCalibration(GazeSelectorImpl.DEFAULT_PROFILE)
+        finishCalibration()
+    }
+
+    private fun startCalibration() {
+        gazeSelector.startCalibration()
+        dropCandidates()
+        _speakChipGazeProgress.value = 0f
+        mutate {
+            it.copy(
+                fsmState = LazarusFsmState.CALIBRATING,
+                calibrationStep = CalibrationStep.CENTER,
+                calibrationProgress = 0f,
+                gazeState = idleGazeState(false),
+            )
+        }
+    }
+
+    private fun finishCalibration() {
+        gazeSelector.resetDwell()
+        mutate {
+            it.copy(
+                fsmState = LazarusFsmState.LISTENING_LIPS,
+                calibrationStep = CalibrationStep.COMPLETE,
+                calibrationProgress = 1f,
+                gazeState = idleGazeState(false),
+            )
+        }
+    }
+
+    // =================================================================== capture & inference
+
+    fun onClipCaptured(clip: CapturedClip): Unit = synchronized(lock) {
+        val s = state
+        // Mutual exclusion: clips are only accepted while lip V-VAD is enabled in Word Mode.
+        if (s.mode != LazarusMode.WORD_MODE || !s.fsmState.isLipVadEnabled ||
+            s.fsmState == LazarusFsmState.ADV_CAPTURING
+        ) return
+        cancelNotSure()
+        _speakChipGazeProgress.value = 0f
+        val generation = ++inferenceGeneration
+        val prevWords = s.sentenceWords
+        mutate { it.copy(fsmState = LazarusFsmState.INFERRING, notSureReason = null, top3Candidates = emptyList()) }
+        scope.launch {
+            val result = try {
+                vsrEngine.predict(clip, prevWords)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                VsrPredictionResult.NotSure(reason = "ENGINE_ERROR", maxSimilarity = 0f, latencyMs = 0L)
+            }
+            synchronized(lock) {
+                if (generation == inferenceGeneration) onPrediction(result)
+            }
+        }
+    }
+
+    private fun onPrediction(result: VsrPredictionResult) {
+        if (state.fsmState != LazarusFsmState.INFERRING) return
+        inferenceGeneration++
+        when (result) {
+            is VsrPredictionResult.Candidates -> {
+                val top3 = result.top3.take(3)
+                if (top3.isEmpty()) {
+                    showNotSure("NO_CANDIDATES")
+                    return
+                }
+                pendingPrediction = result
+                // Centre Re-Arm Rule: fresh dwell on every entry into GAZE_CONFIRMING.
+                gazeSelector.resetDwell()
+                _speakChipGazeProgress.value = 0f
+                mutate {
+                    it.copy(
+                        fsmState = LazarusFsmState.GAZE_CONFIRMING,
+                        top3Candidates = top3,
+                        notSureReason = null,
+                        gazeState = idleGazeState(false),
+                    )
+                }
+            }
+            is VsrPredictionResult.NotSure -> showNotSure(result.reason)
+        }
+    }
+
+    /** OOV safety: show the reason briefly, add nothing, speak nothing, keep listening. */
+    private fun showNotSure(reason: String) {
+        dropCandidates()
+        mutate { it.copy(fsmState = LazarusFsmState.LISTENING_LIPS, notSureReason = reason) }
+        cancelNotSure()
+        notSureJob = scope.launch {
+            delay(notSureDisplayMs)
+            synchronized(lock) {
+                if (state.notSureReason == reason) mutate { it.copy(notSureReason = null) }
+            }
+        }
+    }
+
+    private fun cancelNotSure() {
+        notSureJob?.cancel()
+        notSureJob = null
+    }
+
+    // =================================================================== confirmation
+
+    private fun confirmCard(index: Int) {
+        val s = state
+        if (s.fsmState != LazarusFsmState.GAZE_CONFIRMING) return
+        val candidate = s.top3Candidates.getOrNull(index) ?: return
+        val prediction = pendingPrediction ?: return
+        val prevWords = s.sentenceWords
+        pendingPrediction = null
+        gazeSelector.resetDwell()
+        mutate {
+            it.copy(
+                fsmState = LazarusFsmState.LISTENING_LIPS,
+                sentenceWords = prevWords + candidate.text,
+                canUndo = true,
+                top3Candidates = emptyList(),
+                gazeState = idleGazeState(false),
+            )
+        }
+        // NO ACCIDENTAL SPEECH: confirming a card never calls onSpeak.
+        scope.launch {
+            engineMutex.withLock {
+                runCatchingEngine {
+                    vsrEngine.commitConfirmation(
+                        userId = userId,
+                        confirmedWordId = candidate.wordId,
+                        prevWords = prevWords,
+                        clipEmbedding = prediction.clipEmbedding,
+                        clipArticulatory = prediction.clipArticulatory,
+                        wasTop1 = index == 0,
+                    )
+                }
+                refreshLearningStatsLocked()
+            }
+        }
+    }
+
+    private fun retry() {
+        val fsm = state.fsmState
+        if (fsm != LazarusFsmState.GAZE_CONFIRMING && fsm != LazarusFsmState.INFERRING) return
+        inferenceGeneration++
+        dropCandidates()
+        mutate { it.copy(fsmState = LazarusFsmState.LISTENING_LIPS) }
+    }
+
+    private fun undo() {
+        val s = state
+        if (s.sentenceWords.isEmpty() || s.fsmState == LazarusFsmState.CALIBRATING) return
+        val remaining = s.sentenceWords.dropLast(1)
+        mutate { it.copy(sentenceWords = remaining, canUndo = remaining.isNotEmpty()) }
+        if (remaining.isEmpty()) _speakChipGazeProgress.value = 0f
+        scope.launch {
+            engineMutex.withLock {
+                runCatchingEngine { vsrEngine.undoLastConfirmation(userId) }
+                refreshLearningStatsLocked()
+            }
+        }
+    }
+
+    /** Clears the built sentence (does not un-learn already confirmed words). */
+    fun clearSentence(): Unit = synchronized(lock) {
+        _speakChipGazeProgress.value = 0f
+        mutate { it.copy(sentenceWords = emptyList(), canUndo = false) }
+    }
+
+    private fun dropCandidates() {
+        pendingPrediction = null
+        gazeSelector.resetDwell()
+        mutate { it.copy(top3Candidates = emptyList(), gazeState = idleGazeState(false)) }
+    }
+
+    private suspend fun refreshLearningStatsLocked() {
+        val stats = runCatchingEngine { vsrEngine.getLearningStats(userId) } ?: return
+        synchronized(lock) { mutate { it.copy(learningStats = stats) } }
+    }
+
+    private suspend fun <T> runCatchingEngine(block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    // =================================================================== speech
+
+    private fun speakSentence() {
+        val s = state
+        if (s.sentenceWords.isEmpty() || s.isSpeaking) return
+        if (s.mode != LazarusMode.WORD_MODE || s.fsmState == LazarusFsmState.CALIBRATING) return
+        val text = VocabRepository.formatSentenceForLocale(s.sentenceWords, s.locale)
+        if (text.isBlank()) return
+        // Explicit Speak abandons any in-flight capture/candidates without learning.
+        inferenceGeneration++
+        dropCandidates()
+        _speakChipGazeProgress.value = 0f
+        mutate { it.copy(fsmState = LazarusFsmState.SPEAKING, isSpeaking = true) }
+        invokeSpeak(text, s.locale, null)
+    }
+
+    private fun speakEmergency(phraseId: String, spokenText: String) {
+        if (spokenText.isBlank()) return
+        // Explicit single tap/dwell (locked): speak immediately regardless of Word Mode state.
+        mutate { it.copy(isSpeaking = true) }
+        invokeSpeak(spokenText, state.locale, phraseId)
+    }
+
+    private fun invokeSpeak(text: String, locale: SupportedLocale, phraseId: String?) {
+        speakingJob?.cancel()
+        speakingJob = scope.launch {
+            // Fail-safe in case the host never reports SpeechFinished.
+            delay(speakingTimeoutMs)
+            synchronized(lock) { if (state.isSpeaking) speechFinished() }
+        }
+        try {
+            onSpeak(text, locale, phraseId)
+        } catch (e: Exception) {
+            speechFinished()
+        }
+    }
+
+    private fun speechFinished() {
+        speakingJob?.cancel()
+        speakingJob = null
+        mutate {
+            it.copy(
+                isSpeaking = false,
+                fsmState = if (it.fsmState == LazarusFsmState.SPEAKING) LazarusFsmState.LISTENING_LIPS else it.fsmState,
+            )
+        }
+    }
+
+    // =================================================================== mode / engine
+
+    private fun changeMode(mode: LazarusMode) {
+        if (state.mode == mode) return
+        // Leaving Word Mode abandons any capture / candidates (never learns, never speaks).
+        if (state.mode == LazarusMode.WORD_MODE) {
+            val fsm = state.fsmState
+            if (fsm == LazarusFsmState.CAPTURING_WORD || fsm == LazarusFsmState.INFERRING ||
+                fsm == LazarusFsmState.GAZE_CONFIRMING
+            ) {
+                inferenceGeneration++
+                dropCandidates()
+                mutate { it.copy(fsmState = LazarusFsmState.LISTENING_LIPS) }
+            }
+        }
+        _speakChipGazeProgress.value = 0f
+        mutate { it.copy(mode = mode) }
+    }
+
+    fun updateEngineMode(mode: VsrEngineMode): Unit = synchronized(lock) {
+        mutate { it.copy(engineMode = mode) }
+        scope.launch {
+            engineMutex.withLock { runCatchingEngine { vsrEngine.initialize(mode, activeVocabIds) } }
+        }
+    }
+
+    private fun idleGazeState(centerArmed: Boolean) = GazeUiState(
+        activeZone = GazeZone.NONE,
+        dwellProgress = 0f,
+        confirmedZone = null,
+        doubleBlinkDetected = false,
+        centerArmed = centerArmed,
+    )
+
+    companion object {
+        const val NOT_SURE_DISPLAY_MS = 1400L
+        const val SPEAKING_TIMEOUT_MS = 15_000L
+    }
+}
+
+/**
+ * Thin Android ViewModel wrapper around [LazarusStateController].
+ * Pass [scope] for tests; otherwise a Main-dispatcher scope owned by this ViewModel is used.
+ */
+class LazarusViewModel(
+    vsrEngine: WordVsrEngine,
+    onSpeak: (text: String, locale: SupportedLocale, phraseId: String?) -> Unit,
+    gazeSelector: GazeSelectorImpl = GazeSelectorImpl(),
+    userId: String = "vivek",
+    activeVocabIds: List<String> = emptyList(),
+    scope: CoroutineScope? = null,
+) : ViewModel() {
+    private val ownedScope: CoroutineScope? =
+        if (scope == null) CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate) else null
+
+    val controller = LazarusStateController(
+        vsrEngine = vsrEngine,
+        gazeSelector = gazeSelector,
+        onSpeak = onSpeak,
+        scope = scope ?: ownedScope!!,
+        userId = userId,
+        activeVocabIds = activeVocabIds,
+    )
+
+    val uiState: StateFlow<LazarusUiState> get() = controller.uiState
+    val speakChipGazeProgress: StateFlow<Float> get() = controller.speakChipGazeProgress
+
+    fun onTelemetry(frame: FrameTelemetry) = controller.onTelemetry(frame)
+    fun onEvent(event: LazarusEvent) = controller.onEvent(event)
+    fun onClipCaptured(clip: CapturedClip) = controller.onClipCaptured(clip)
+    fun clearSentence() = controller.clearSentence()
+    fun skipCalibration() = controller.skipCalibration()
+    fun updateEngineMode(mode: VsrEngineMode) = controller.updateEngineMode(mode)
+
+    override fun onCleared() {
+        ownedScope?.cancel()
+        super.onCleared()
+    }
+
+    companion object {
+        fun factory(
+            vsrEngine: WordVsrEngine,
+            onSpeak: (text: String, locale: SupportedLocale, phraseId: String?) -> Unit,
+            userId: String = "vivek",
+            activeVocabIds: List<String> = emptyList(),
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                LazarusViewModel(vsrEngine, onSpeak, userId = userId, activeVocabIds = activeVocabIds) as T
+        }
+    }
+}

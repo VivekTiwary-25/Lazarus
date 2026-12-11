@@ -1,0 +1,552 @@
+package com.lazarus.app
+
+import com.lazarus.app.data.VocabRepository
+import com.lazarus.contracts.CalibrationStep
+import com.lazarus.contracts.CapturedClip
+import com.lazarus.contracts.FrameTelemetry
+import com.lazarus.contracts.GazeRawFrame
+import com.lazarus.contracts.LazarusEvent
+import com.lazarus.contracts.LazarusFsmState
+import com.lazarus.contracts.LazarusMode
+import com.lazarus.contracts.LearningMeterStats
+import com.lazarus.contracts.SupportedLocale
+import com.lazarus.contracts.VsrEngineMode
+import com.lazarus.contracts.VsrPredictionResult
+import com.lazarus.contracts.WordCandidate
+import com.lazarus.contracts.WordVsrEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Host-JVM tests for [LazarusStateController]. The fake engine never suspends and the scope
+ * uses `Dispatchers.Unconfined`, so engine calls complete synchronously inside each call.
+ * (MOCK engine: no real recognition happens here.)
+ */
+class LazarusViewModelTest {
+
+    private class FakeEngine : WordVsrEngine {
+        var nextResult: VsrPredictionResult = candidates("water", "pain", "help")
+        val predictCalls = mutableListOf<List<String>>()
+        val commits = mutableListOf<Triple<String, List<String>, Boolean>>()
+        var undoCalls = 0
+        var initializedMode: VsrEngineMode? = null
+        private var confirmed = 0
+
+        override suspend fun initialize(mode: VsrEngineMode, activeVocabIds: List<String>) {
+            initializedMode = mode
+        }
+
+        override suspend fun predict(clip: CapturedClip, prevWords: List<String>): VsrPredictionResult {
+            predictCalls += prevWords
+            return nextResult
+        }
+
+        override suspend fun commitConfirmation(
+            userId: String,
+            confirmedWordId: String,
+            prevWords: List<String>,
+            clipEmbedding: FloatArray?,
+            clipArticulatory: FloatArray,
+            wasTop1: Boolean,
+        ): Long {
+            commits += Triple(confirmedWordId, prevWords, wasTop1)
+            confirmed++
+            return commits.size.toLong()
+        }
+
+        override suspend fun undoLastConfirmation(userId: String): Boolean {
+            undoCalls++
+            if (confirmed == 0) return false
+            confirmed--
+            return true
+        }
+
+        override suspend fun getLearningStats(userId: String): LearningMeterStats =
+            LearningMeterStats(confirmed, List(confirmed) { 1f })
+    }
+
+    private data class Spoken(val text: String, val locale: SupportedLocale, val phraseId: String?)
+
+    private lateinit var scope: CoroutineScope
+    private lateinit var engine: FakeEngine
+    private lateinit var spoken: MutableList<Spoken>
+    private lateinit var controller: LazarusStateController
+    private var ts = 0L
+
+    @Before
+    fun setUp() {
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        engine = FakeEngine()
+        spoken = mutableListOf()
+        controller = newController()
+        ts = 10_000L
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+    }
+
+    private fun newController(notSureMs: Long = LazarusStateController.NOT_SURE_DISPLAY_MS) =
+        LazarusStateController(
+            vsrEngine = engine,
+            onSpeak = { text, locale, id -> spoken += Spoken(text, locale, id) },
+            scope = scope,
+            notSureDisplayMs = notSureMs,
+        )
+
+    private val ui get() = controller.uiState.value
+
+    // ------------------------------------------------------------------ helpers
+
+    private fun gaze(
+        iris: Float = 0f,
+        lookLeft: Float = 0f,
+        lookRight: Float = 0f,
+        lookUp: Float = 0f,
+    ) = GazeRawFrame(ts, iris, lookLeft, lookRight, lookUp, 0f, 0f, 0f)
+
+    private fun telemetry(g: GazeRawFrame?, face: Boolean = true) = FrameTelemetry(
+        timestampMs = ts,
+        faceDetected = face,
+        lipsTracked = face,
+        eyesTracked = face,
+        faceBoxNorm = floatArrayOf(0.2f, 0.2f, 0.8f, 0.8f),
+        nineNeutralDotsNorm = FloatArray(18),
+        lipMotionEnergy = 0f,
+        mouthCrop96Gray = null,
+        articulatory128 = null,
+        gazeRawSignal = g,
+    )
+
+    private val center get() = gaze()
+    private val left get() = gaze(iris = -1f, lookLeft = 1f)
+    private val right get() = gaze(iris = 1f, lookRight = 1f)
+    private val up get() = gaze(lookUp = 0.9f)
+
+    /** Feeds [durationMs] of 30 fps frames produced by [frame], optionally stopping early. */
+    private fun feed(durationMs: Long, stopWhen: () -> Boolean = { false }, frame: () -> GazeRawFrame) {
+        val end = ts + durationMs
+        while (ts < end) {
+            ts += 33
+            controller.onTelemetry(telemetry(frame()))
+            if (stopWhen()) return
+        }
+    }
+
+    private fun clip() = CapturedClip(
+        clipId = "c$ts",
+        startMs = ts,
+        endMs = ts + 600,
+        mouthCrops96 = emptyList(),
+        articulatorySeq = emptyList(),
+        peakMotionEnergy = 1f,
+    )
+
+    private fun readyToListen() {
+        controller.skipCalibration()
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+    }
+
+    private fun showCandidates(vararg words: String = arrayOf("water", "pain", "help")) {
+        engine.nextResult = candidates(*words)
+        controller.onClipCaptured(clip())
+        assertEquals(LazarusFsmState.GAZE_CONFIRMING, ui.fsmState)
+    }
+
+    private fun confirmWordByTouch(word: String) {
+        showCandidates(word, "x_$word", "y_$word")
+        controller.onEvent(LazarusEvent.CardConfirmed(0, viaTouch = true))
+    }
+
+    // ------------------------------------------------------------------ word confirmation
+
+    @Test
+    fun cardConfirmationAppendsCommitsUpdatesStatsAndNeverSpeaks() {
+        readyToListen()
+        showCandidates()
+        controller.onEvent(LazarusEvent.CardConfirmed(1, viaTouch = true))
+
+        assertEquals(listOf("pain"), ui.sentenceWords)
+        assertTrue(ui.canUndo)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertTrue(ui.top3Candidates.isEmpty())
+        assertEquals(1, engine.commits.size)
+        assertEquals("pain", engine.commits[0].first)
+        assertEquals(emptyList<String>(), engine.commits[0].second)
+        assertFalse("Top-2 pick is not Top-1", engine.commits[0].third)
+        assertEquals(1, ui.learningStats.totalConfirmedWords)
+        assertTrue("Confirming a word must NEVER speak", spoken.isEmpty())
+        assertFalse(ui.isSpeaking)
+    }
+
+    @Test
+    fun multipleConfirmationsPassPreviousWordsAndStillNeverSpeak() {
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("need")
+        confirmWordByTouch("water")
+
+        assertEquals(listOf("i", "need", "water"), ui.sentenceWords)
+        assertEquals(listOf("i", "need"), engine.commits.last().second)
+        assertEquals(listOf("i", "need"), engine.predictCalls.last())
+        assertEquals(3, ui.learningStats.totalConfirmedWords)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun cardConfirmedIgnoredOutsideGazeConfirming() {
+        readyToListen()
+        controller.onEvent(LazarusEvent.CardConfirmed(0, viaTouch = true))
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertTrue(engine.commits.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ explicit speak
+
+    @Test
+    fun speakRequestedIsNoOpWhenSentenceEmpty() {
+        readyToListen()
+        controller.onEvent(LazarusEvent.SpeakRequested)
+        assertTrue(spoken.isEmpty())
+        assertFalse(ui.isSpeaking)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+    }
+
+    @Test
+    fun speakRequestedSpeaksFormattedLocalizedSentence() {
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("need")
+        confirmWordByTouch("water")
+
+        controller.onEvent(LazarusEvent.SpeakRequested)
+        assertEquals(listOf(Spoken("I need water", SupportedLocale.EN_IN, null)), spoken)
+        assertTrue(ui.isSpeaking)
+        assertEquals(LazarusFsmState.SPEAKING, ui.fsmState)
+        assertFalse(ui.fsmState.isLipVadEnabled)
+        assertFalse(ui.fsmState.isGazeConfirmationEnabled)
+
+        controller.onEvent(LazarusEvent.SpeechFinished)
+        assertFalse(ui.isSpeaking)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+
+        controller.onEvent(LazarusEvent.LocaleChanged(SupportedLocale.HI_IN))
+        controller.onEvent(LazarusEvent.SpeakRequested)
+        val expectedHi = VocabRepository.formatSentenceForLocale(listOf("i", "need", "water"), SupportedLocale.HI_IN)
+        assertEquals(Spoken(expectedHi, SupportedLocale.HI_IN, null), spoken.last())
+        assertEquals(2, spoken.size)
+    }
+
+    @Test
+    fun clipsAreRejectedWhileSpeaking() {
+        readyToListen()
+        confirmWordByTouch("water")
+        controller.onEvent(LazarusEvent.SpeakRequested)
+        val before = engine.predictCalls.size
+        controller.onClipCaptured(clip())
+        assertEquals(before, engine.predictCalls.size)
+        assertEquals(LazarusFsmState.SPEAKING, ui.fsmState)
+    }
+
+    // ------------------------------------------------------------------ hands-free speak chip
+
+    @Test
+    fun gazeSpeakChipSpeaksWhenSentenceNonEmpty() {
+        readyToListen()
+        confirmWordByTouch("water")
+        assertTrue(spoken.isEmpty())
+
+        feed(200) { center } // eyes down first so the chip arms
+        assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
+        var maxProgress = 0f
+        feed(1500, stopWhen = {
+            maxProgress = maxOf(maxProgress, controller.speakChipGazeProgress.value)
+            spoken.isNotEmpty()
+        }) { up }
+
+        assertEquals(listOf(Spoken("Water", SupportedLocale.EN_IN, null)), spoken)
+        assertTrue("dwell ring should have progressed", maxProgress > 0.3f)
+        assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
+        assertEquals(LazarusFsmState.SPEAKING, ui.fsmState)
+    }
+
+    @Test
+    fun gazeSpeakChipNeverSpeaksWhenSentenceEmpty() {
+        readyToListen()
+        feed(200) { center }
+        feed(3000, stopWhen = { controller.speakChipGazeProgress.value != 0f }) { up }
+        assertTrue(spoken.isEmpty())
+        assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+    }
+
+    @Test
+    fun gazeSpeakChipInactiveAfterUndoEmptiesSentence() {
+        readyToListen()
+        confirmWordByTouch("water")
+        controller.onEvent(LazarusEvent.UndoRequested)
+        feed(200) { center }
+        feed(3000) { up }
+        assertTrue(spoken.isEmpty())
+        assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
+    }
+
+    // ------------------------------------------------------------------ OOV / NotSure
+
+    @Test
+    fun notSureShowsReasonAddsNothingSpeaksNothingAndReturnsToListening() {
+        readyToListen()
+        engine.nextResult = VsrPredictionResult.NotSure("LOW_SIMILARITY", 0.2f, 12L)
+        controller.onClipCaptured(clip())
+
+        assertEquals("LOW_SIMILARITY", ui.notSureReason)
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertTrue(ui.top3Candidates.isEmpty())
+        assertTrue(engine.commits.isEmpty())
+        assertTrue(spoken.isEmpty())
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+
+        // Next clip clears the banner.
+        engine.nextResult = candidates("water", "pain", "help")
+        controller.onClipCaptured(clip())
+        assertNull(ui.notSureReason)
+    }
+
+    @Test
+    fun notSureReasonAutoClears() {
+        controller = newController(notSureMs = 30L)
+        readyToListen()
+        engine.nextResult = VsrPredictionResult.NotSure("FLAT_MARGIN", 0.4f, 12L)
+        controller.onClipCaptured(clip())
+        assertEquals("FLAT_MARGIN", ui.notSureReason)
+        val deadline = System.currentTimeMillis() + 3000
+        while (ui.notSureReason != null && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertNull(ui.notSureReason)
+    }
+
+    // ------------------------------------------------------------------ undo
+
+    @Test
+    fun undoRemovesLastWordCallsEngineAndRefreshesStats() {
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("need")
+        assertEquals(2, ui.learningStats.totalConfirmedWords)
+
+        controller.onEvent(LazarusEvent.UndoRequested)
+        assertEquals(listOf("i"), ui.sentenceWords)
+        assertEquals(1, engine.undoCalls)
+        assertEquals(1, ui.learningStats.totalConfirmedWords)
+        assertTrue(ui.canUndo)
+
+        controller.onEvent(LazarusEvent.UndoRequested)
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertEquals(2, engine.undoCalls)
+        assertEquals(0, ui.learningStats.totalConfirmedWords)
+        assertFalse(ui.canUndo)
+
+        controller.onEvent(LazarusEvent.UndoRequested) // empty: no-op
+        assertEquals(2, engine.undoCalls)
+        assertTrue(spoken.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ gaze card mapping
+
+    private fun pickByGaze(frame: () -> GazeRawFrame) {
+        feed(4000, stopWhen = { ui.fsmState != LazarusFsmState.GAZE_CONFIRMING }, frame = frame)
+    }
+
+    @Test
+    fun gazeCenterPicksTop1() {
+        readyToListen()
+        showCandidates()
+        pickByGaze { center }
+        assertEquals(listOf("water"), ui.sentenceWords)
+        assertTrue(engine.commits.single().third)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun gazeLeftPicksTop2() {
+        readyToListen()
+        showCandidates()
+        pickByGaze { left }
+        assertEquals(listOf("pain"), ui.sentenceWords)
+        assertFalse(engine.commits.single().third)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun gazeRightPicksTop3() {
+        readyToListen()
+        showCandidates()
+        pickByGaze { right }
+        assertEquals(listOf("help"), ui.sentenceWords)
+        assertEquals("help", engine.commits.single().first)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun gazeUpRetriesWithoutLearning() {
+        readyToListen()
+        showCandidates()
+        pickByGaze { up }
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertTrue(ui.top3Candidates.isEmpty())
+        assertTrue(engine.commits.isEmpty())
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun centreReArmRuleBlocksImmediateTop1WhenEyesRestOnCentre() {
+        readyToListen()
+        confirmWordByTouch("i")
+        // Eyes already resting on centre when the next candidates appear.
+        feed(300) { center }
+        showCandidates()
+        assertFalse(ui.gazeState.centerArmed)
+        // Longer than the 750 ms dwell, shorter than 900 ms settle grace + 750 ms dwell.
+        feed(1200) { center }
+        assertEquals(LazarusFsmState.GAZE_CONFIRMING, ui.fsmState)
+        assertEquals(listOf("i"), ui.sentenceWords)
+    }
+
+    @Test
+    fun gazePickOfMissingCardSlotIsIgnored() {
+        readyToListen()
+        showCandidates("water", "pain")
+        feed(2000) { right }
+        assertEquals(LazarusFsmState.GAZE_CONFIRMING, ui.fsmState)
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertTrue(engine.commits.isEmpty())
+    }
+
+    @Test
+    fun mutualExclusionClipsIgnoredDuringGazeConfirming() {
+        readyToListen()
+        showCandidates()
+        assertTrue(ui.fsmState.isGazeConfirmationEnabled)
+        assertFalse(ui.fsmState.isLipVadEnabled)
+        val before = engine.predictCalls.size
+        controller.onClipCaptured(clip())
+        assertEquals(before, engine.predictCalls.size)
+        assertEquals(3, ui.top3Candidates.size)
+    }
+
+    @Test
+    fun faceLostResetsGazeProgress() {
+        readyToListen()
+        showCandidates()
+        feed(400) { left }
+        assertTrue(ui.gazeState.dwellProgress > 0f)
+        ts += 33
+        controller.onTelemetry(telemetry(null, face = false))
+        assertEquals(0f, ui.gazeState.dwellProgress, 0f)
+        assertFalse(ui.faceDetected)
+        assertTrue(ui.sentenceWords.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ emergency
+
+    @Test
+    fun emergencyPhraseSpeaksImmediatelyWithPhraseId() {
+        controller.onEvent(LazarusEvent.ModeChanged(LazarusMode.EMERGENCY_MENU))
+        assertTrue("Opening SOS menu must not speak", spoken.isEmpty())
+        controller.onEvent(LazarusEvent.EmergencyPhraseSelected("P02", "I need water"))
+        assertEquals(listOf(Spoken("I need water", SupportedLocale.EN_IN, "P02")), spoken)
+        assertTrue(ui.isSpeaking)
+        controller.onEvent(LazarusEvent.SpeechFinished)
+        assertFalse(ui.isSpeaking)
+    }
+
+    @Test
+    fun leavingWordModeDropsCandidatesWithoutLearning() {
+        readyToListen()
+        showCandidates()
+        controller.onEvent(LazarusEvent.ModeChanged(LazarusMode.EMERGENCY_MENU))
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertTrue(ui.top3Candidates.isEmpty())
+        assertTrue(engine.commits.isEmpty())
+        assertTrue(spoken.isEmpty())
+    }
+
+    // ------------------------------------------------------------------ calibration
+
+    @Test
+    fun calibrationCompletesAndTransitionsToListening() {
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+        val start = ts
+        var sawLeftStep = false
+        feed(4700, stopWhen = { ui.fsmState != LazarusFsmState.CALIBRATING }) {
+            val elapsed = ts - start
+            if (ui.calibrationStep == CalibrationStep.LEFT) sawLeftStep = true
+            when {
+                elapsed < 1500 -> center
+                elapsed < 3000 -> gaze(iris = -0.8f, lookLeft = 0.8f)
+                else -> gaze(iris = 0.8f, lookRight = 0.8f)
+            }
+        }
+        assertTrue(sawLeftStep)
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertEquals(CalibrationStep.COMPLETE, ui.calibrationStep)
+        assertEquals(1f, ui.calibrationProgress, 0f)
+    }
+
+    @Test
+    fun startCalibrationOnDemandAndSkip() {
+        readyToListen()
+        controller.onEvent(LazarusEvent.StartCalibration)
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+        assertEquals(CalibrationStep.CENTER, ui.calibrationStep)
+        assertEquals(0f, ui.calibrationProgress, 0f)
+        controller.skipCalibration()
+        assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
+        assertEquals(CalibrationStep.COMPLETE, ui.calibrationStep)
+    }
+
+    @Test
+    fun clipsIgnoredWhileCalibrating() {
+        controller.onClipCaptured(clip())
+        assertTrue(engine.predictCalls.isEmpty())
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+    }
+
+    @Test
+    fun updateEngineModeUpdatesStateAndEngine() {
+        controller.updateEngineMode(VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY)
+        assertEquals(VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY, ui.engineMode)
+        assertNotNull(engine.initializedMode)
+    }
+
+    @Test
+    fun clearSentenceEmptiesSentenceAndDisablesUndo() {
+        readyToListen()
+        confirmWordByTouch("water")
+        controller.clearSentence()
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertFalse(ui.canUndo)
+        controller.onEvent(LazarusEvent.SpeakRequested)
+        assertTrue(spoken.isEmpty())
+    }
+
+    companion object {
+        fun candidates(vararg words: String) = VsrPredictionResult.Candidates(
+            top3 = words.mapIndexed { i, w -> WordCandidate(w, w, 1f - i * 0.1f, 0.9f - i * 0.1f, -1f) },
+            latencyMs = 10L,
+            clipEmbedding = FloatArray(768),
+            clipArticulatory = FloatArray(30 * 128),
+        )
+    }
+}
