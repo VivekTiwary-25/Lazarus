@@ -1,5 +1,7 @@
 # Open decisions — initial integration review
 
+> **ACTIVE STATUS (Dec 11, 2026 — Team Lead Vivek):** Full Core implementation is **AUTHORIZED** on `main` across all 7 Android modules and `ml-python/`. Both Engine A (pretrained ONNX) and Engine B (zero-pretrained-VSR articulatory DTW) are built behind `VsrEngineMode` so the app is policy-immune. Safety & UX decisions below are locked in `BUILD_LOG.md` and `android/core-contracts/`. Workers MUST proceed with implementation and tests.
+
 These are starter-repository review notes, not changes to Neon's original plan.
 
 - **Event gate:** obtain written clarification of pre-work scope and whether pretrained VSR and MediaPipe weights are permitted. Do not assume a 40% split is approved.

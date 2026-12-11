@@ -2,7 +2,7 @@
 
 Offline Android silent-speech communication prototype for HACK-Z 2026 (12 December 2026).
 
-**Status:** planning baseline only; no production code, model weights, Gradle project or hardware validation yet.
+**Status (Dec 11, 2026):** Active Core build on `main` (authorized by Team Lead Vivek). 7-module Android project + Steps 1–3 live and verified on `RMX3392`. See `BUILD_LOG.md` and `AGENTS.md`.
 
 ## Start here
 
@@ -28,4 +28,4 @@ The directories are placeholders, not a working Android project. The shared cont
 
 ## Event and privacy
 
-Confirm the organizers' pre-work and pretrained-model rules before implementing event-restricted code, downloading restricted models for use, or collecting project data. Until then agents may review references, flag blockers, and prepare permitted planning. Keep the repository private: archives contain internal notes and submitted assets. Never commit raw face recordings, personal datasets, credentials or large model binaries. Use consenting healthy volunteers and report actual measured results only.
+Team Lead (Vivek) has authorized full Core implementation on `main` (both Engine A and rules-safe Engine B are implemented behind `VsrEngineMode`). Keep the repository private: archives contain internal notes and submitted assets. Never commit raw face recordings, personal datasets, credentials or large model binaries (`.task`, `.onnx`). Use consenting healthy volunteers and report actual measured results only.

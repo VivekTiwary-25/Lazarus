@@ -4,12 +4,12 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -30,25 +28,23 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.lazarus.app.data.ClipRecordingStore
 import com.lazarus.app.data.IcuVocabData
 import com.lazarus.app.data.VocabRepository
 import com.lazarus.app.speech.OfflineTtsManager
 import com.lazarus.app.ui.EmergencyMenuScreen
+import com.lazarus.app.ui.RecorderScreen
 import com.lazarus.app.ui.VisionDebugSummary
 import com.lazarus.app.ui.WordModeScreen
 import com.lazarus.app.ui.components.LazarusTopBar
 import com.lazarus.app.ui.components.ModeTabRow
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.app.ui.theme.LazarusTheme
+import com.lazarus.contracts.CapturedClip
 import com.lazarus.contracts.FrameTelemetry
 import com.lazarus.contracts.LazarusMode
 import com.lazarus.contracts.SupportedLocale
@@ -58,6 +54,7 @@ import com.lazarus.vision.VisionStats
 import com.lazarus.vision.VisualVad
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
+import java.util.UUID
 
 class MainActivity : ComponentActivity() {
     private lateinit var ttsManager: OfflineTtsManager
@@ -65,10 +62,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         ttsManager = OfflineTtsManager(this)
         vocabData = VocabRepository.loadFromAssets(this)
 
-        // Optional debug launch extra: --es start_mode word|emergency|recorder, --ez dump_crops true
+        // Optional debug launch extras: --es start_mode word|emergency|recorder, --ez dump_crops true
         val startModeExtra = intent?.getStringExtra("start_mode")?.lowercase()
         val autoDumpCrops = intent?.getBooleanExtra("dump_crops", false) == true
         val initialMode = when (startModeExtra) {
@@ -97,6 +95,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private data class RecorderFrameItem(
+    val timestampMs: Long,
+    val crop96: ByteArray,
+    val art128: FloatArray,
+    val energy: Float,
+)
+
 @Composable
 private fun LazarusRoot(
     vocabData: IcuVocabData,
@@ -119,7 +124,6 @@ private fun LazarusRoot(
         cameraGranted = granted
     }
 
-    // Thread-safe flows updated from MediaPipe's callback thread
     val telemetryFlow = remember { MutableStateFlow<FrameTelemetry?>(null) }
     val statsFlow = remember { MutableStateFlow(VisionStats()) }
     val debugFlow = remember { MutableStateFlow(VisionDebugSummary()) }
@@ -130,63 +134,99 @@ private fun LazarusRoot(
     val vadLock = remember { Any() }
     val visualVad = remember { VisualVad() }
     val debugCropDir = remember { File(context.getExternalFilesDir(null), "debug_crops") }
+    val recordingStore = remember {
+        ClipRecordingStore(File(context.getExternalFilesDir(null), "recordings"))
+    }
 
-    // Create & tear down MediaPipe FaceLandmarkerEngine cleanly when Word Mode is active with Camera permission.
-    val faceEngine = remember(cameraGranted, activeMode == LazarusMode.WORD_MODE) {
-        if (!cameraGranted || activeMode != LazarusMode.WORD_MODE) {
+    // Dedicated frame buffer for guided Data Recorder captures (Step 3)
+    val recorderLock = remember { Any() }
+    var recorderCapturing by remember { mutableStateOf(false) }
+    val recorderBuffer = remember { ArrayList<RecorderFrameItem>(64) }
+
+    val needsCamera = activeMode == LazarusMode.WORD_MODE || activeMode == LazarusMode.RECORDER_MODE
+    val modeRef = remember { MutableStateFlow(activeMode) }
+    LaunchedEffect(activeMode) {
+        modeRef.value = activeMode
+        if (activeMode != LazarusMode.WORD_MODE) {
+            synchronized(vadLock) { visualVad.reset() }
+        }
+    }
+
+    val faceEngine = remember(cameraGranted, needsCamera) {
+        if (!cameraGranted || !needsCamera) {
             null
         } else {
             FaceLandmarkerEngine(
                 context = context,
                 onTelemetry = { frame ->
                     telemetryFlow.value = frame
-                    val event = synchronized(vadLock) {
-                        val crop = frame.mouthCrop96Gray
-                        val art = frame.articulatory128
-                        if (frame.faceDetected && crop != null && art != null) {
-                            visualVad.feed(
-                                timestampMs = frame.timestampMs,
-                                mouthCrop96 = crop,
-                                articulatory128 = art,
-                                lipMotionEnergy = frame.lipMotionEnergy,
-                                autoTriggerEnabled = true,
-                            )
-                        } else {
-                            visualVad.onFaceLost()
+                    val crop = frame.mouthCrop96Gray
+                    val art = frame.articulatory128
+
+                    // Step 3 Recorder buffer capture (when active)
+                    if (frame.faceDetected && crop != null && art != null) {
+                        synchronized(recorderLock) {
+                            if (recorderCapturing && recorderBuffer.size < 60) {
+                                recorderBuffer.add(
+                                    RecorderFrameItem(
+                                        timestampMs = frame.timestampMs,
+                                        crop96 = crop,
+                                        art128 = art,
+                                        energy = frame.lipMotionEnergy,
+                                    ),
+                                )
+                            }
                         }
                     }
-                    when (event) {
-                        is VisualVad.VadEvent.Idle -> {
-                            debugFlow.value = debugFlow.value.copy(vadStatus = "Ready", isCapturing = false)
+
+                    // Step 2 Word Mode V-VAD (active ONLY in WORD_MODE)
+                    if (modeRef.value == LazarusMode.WORD_MODE) {
+                        val event = synchronized(vadLock) {
+                            if (frame.faceDetected && crop != null && art != null) {
+                                visualVad.feed(
+                                    timestampMs = frame.timestampMs,
+                                    mouthCrop96 = crop,
+                                    articulatory128 = art,
+                                    lipMotionEnergy = frame.lipMotionEnergy,
+                                    autoTriggerEnabled = true,
+                                )
+                            } else {
+                                visualVad.onFaceLost()
+                            }
                         }
-                        is VisualVad.VadEvent.SpeechStarted -> {
-                            Log.i(TAG, "V-VAD speech started (manual=${event.manual})")
-                            debugFlow.value = debugFlow.value.copy(vadStatus = "Capturing…", isCapturing = true)
-                        }
-                        is VisualVad.VadEvent.Capturing -> {
-                            debugFlow.value = debugFlow.value.copy(
-                                vadStatus = "${event.frameCount}f",
-                                isCapturing = true,
-                            )
-                        }
-                        is VisualVad.VadEvent.ClipReady -> {
-                            val clip = event.clip
-                            val midCrop = clip.mouthCrops96[clip.mouthCrops96.size / 2]
-                            val outFile = File(debugCropDir, "${clip.clipId}_mid_96x96.png")
-                            MouthRoiExtractor.saveGray96Png(midCrop, outFile)
-                            val summary = "Clip ${clip.mouthCrops96.size}f · peak %.3f".format(clip.peakMotionEnergy)
-                            Log.i(TAG, "V-VAD ClipReady id=${clip.clipId} frames=${clip.mouthCrops96.size} peak=${clip.peakMotionEnergy} saved=${outFile.name}")
-                            debugFlow.value = debugFlow.value.copy(
-                                vadStatus = "Captured!",
-                                isCapturing = false,
-                                lastClipSummary = summary,
-                            )
-                        }
-                        is VisualVad.VadEvent.DiscardedTooShort -> {
-                            debugFlow.value = debugFlow.value.copy(
-                                vadStatus = "Too short (${event.frameCount}f)",
-                                isCapturing = false,
-                            )
+                        when (event) {
+                            is VisualVad.VadEvent.Idle -> {
+                                debugFlow.value = debugFlow.value.copy(vadStatus = "Ready", isCapturing = false)
+                            }
+                            is VisualVad.VadEvent.SpeechStarted -> {
+                                Log.i(TAG, "V-VAD speech started (manual=${event.manual})")
+                                debugFlow.value = debugFlow.value.copy(vadStatus = "Capturing…", isCapturing = true)
+                            }
+                            is VisualVad.VadEvent.Capturing -> {
+                                debugFlow.value = debugFlow.value.copy(
+                                    vadStatus = "${event.frameCount}f",
+                                    isCapturing = true,
+                                )
+                            }
+                            is VisualVad.VadEvent.ClipReady -> {
+                                val clip = event.clip
+                                val midCrop = clip.mouthCrops96[clip.mouthCrops96.size / 2]
+                                val outFile = File(debugCropDir, "${clip.clipId}_mid_96x96.png")
+                                MouthRoiExtractor.saveGray96Png(midCrop, outFile)
+                                val summary = "Clip ${clip.mouthCrops96.size}f · peak %.3f".format(clip.peakMotionEnergy)
+                                Log.i(TAG, "V-VAD ClipReady id=${clip.clipId} frames=${clip.mouthCrops96.size} peak=${clip.peakMotionEnergy}")
+                                debugFlow.value = debugFlow.value.copy(
+                                    vadStatus = "Captured!",
+                                    isCapturing = false,
+                                    lastClipSummary = summary,
+                                )
+                            }
+                            is VisualVad.VadEvent.DiscardedTooShort -> {
+                                debugFlow.value = debugFlow.value.copy(
+                                    vadStatus = "Too short (${event.frameCount}f)",
+                                    isCapturing = false,
+                                )
+                            }
                         }
                     }
                 },
@@ -205,12 +245,15 @@ private fun LazarusRoot(
         onDispose {
             faceEngine?.close()
             synchronized(vadLock) { visualVad.reset() }
+            synchronized(recorderLock) {
+                recorderCapturing = false
+                recorderBuffer.clear()
+            }
         }
     }
 
-    // Prompt camera permission once on entering Word Mode if not granted
-    LaunchedEffect(activeMode, cameraGranted) {
-        if (activeMode == LazarusMode.WORD_MODE && !cameraGranted) {
+    LaunchedEffect(needsCamera, cameraGranted) {
+        if (needsCamera && !cameraGranted) {
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
@@ -263,11 +306,7 @@ private fun LazarusRoot(
                     onRequestCameraPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                     onCameraImage = { proxy ->
                         val engine = faceEngine
-                        if (engine != null) {
-                            engine.submit(proxy)
-                        } else {
-                            proxy.close()
-                        }
+                        if (engine != null) engine.submit(proxy) else proxy.close()
                     },
                     onSaveDebugCrops = {
                         faceEngine?.requestDebugCropDump(debugCropDir, count = 3, prefix = "manual") { file ->
@@ -297,9 +336,7 @@ private fun LazarusRoot(
                     onLocaleSelected = { activeLocale = it },
                     onCandidateConfirmed = { word -> sentenceWords.add(word) },
                     onUndo = {
-                        if (sentenceWords.isNotEmpty()) {
-                            sentenceWords.removeAt(sentenceWords.lastIndex)
-                        }
+                        if (sentenceWords.isNotEmpty()) sentenceWords.removeAt(sentenceWords.lastIndex)
                     },
                     onSpeakConfirmed = { spokenText ->
                         ttsManager.speakConfirmed(text = spokenText, locale = activeLocale)
@@ -308,44 +345,50 @@ private fun LazarusRoot(
                 )
 
                 LazarusMode.RECORDER_MODE,
-                LazarusMode.ADVANCED_USB_MODE -> RecorderPlaceholderCard(
-                    coreWordCount = vocabData.core40Words.size,
+                LazarusMode.ADVANCED_USB_MODE -> RecorderScreen(
+                    userId = DEFAULT_USER_ID,
+                    coreWords = vocabData.core40Words,
+                    cameraGranted = cameraGranted,
+                    telemetry = telemetry,
+                    visionStats = visionStats,
+                    recordingStore = recordingStore,
+                    onRequestCameraPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    onCameraImage = { proxy ->
+                        val engine = faceEngine
+                        if (engine != null) engine.submit(proxy) else proxy.close()
+                    },
+                    onStartCaptureBuffer = {
+                        synchronized(recorderLock) {
+                            recorderBuffer.clear()
+                            recorderCapturing = true
+                        }
+                    },
+                    onStopCaptureBuffer = {
+                        val items = synchronized(recorderLock) {
+                            recorderCapturing = false
+                            val copy = recorderBuffer.toList()
+                            recorderBuffer.clear()
+                            copy
+                        }
+                        if (items.isEmpty()) {
+                            null
+                        } else {
+                            val peak = items.maxOf { it.energy }
+                            CapturedClip(
+                                clipId = "rec-${UUID.randomUUID().toString().take(8)}",
+                                startMs = items.first().timestampMs,
+                                endMs = items.last().timestampMs,
+                                mouthCrops96 = items.map { it.crop96 },
+                                articulatorySeq = items.map { it.art128 },
+                                peakMotionEnergy = peak,
+                            )
+                        }
+                    },
                 )
             }
         }
     }
 }
 
-@Composable
-private fun RecorderPlaceholderCard(coreWordCount: Int) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(20.dp))
-            .background(LazarusColors.CardWhite)
-            .border(1.dp, LazarusColors.Border, RoundedCornerShape(20.dp))
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = "Data Recorder (Step 3)",
-                color = LazarusColors.Navy,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "Loaded $coreWordCount Core ICU words from icu_vocab_v1.json.\nWill record aligned 96×96 mouth crops and 128-D articulatory clips locally next in Step 3.",
-                color = LazarusColors.MutedText,
-                fontSize = 13.sp,
-                textAlign = TextAlign.Center,
-                lineHeight = 19.sp,
-            )
-        }
-    }
-}
-
 private const val TAG = "LAZARUS_APP"
+private const val DEFAULT_USER_ID = "vivek"
