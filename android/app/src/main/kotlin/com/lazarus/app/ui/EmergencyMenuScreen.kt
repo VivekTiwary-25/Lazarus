@@ -45,6 +45,8 @@ import com.lazarus.app.data.EmergencyPhrase
 import com.lazarus.app.speech.OfflineTtsStatus
 import com.lazarus.app.ui.components.LocaleSelectorPill
 import com.lazarus.app.ui.theme.LazarusColors
+import com.lazarus.contracts.GazeUiState
+import com.lazarus.contracts.GazeZone
 import com.lazarus.contracts.SupportedLocale
 
 @Composable
@@ -56,6 +58,11 @@ fun EmergencyMenuScreen(
     onPhraseConfirmed: (EmergencyPhrase) -> Unit,
     onStopSpeaking: () -> Unit,
     modifier: Modifier = Modifier,
+    gazeState: GazeUiState? = null,
+    gazeSlotPhrases: List<EmergencyPhrase> = emptyList(),
+    gazePageIndex: Int = 0,
+    gazeTotalPages: Int = 3,
+    onNextGazePage: () -> Unit = {},
 ) {
     Column(
         modifier = modifier.fillMaxSize(),
@@ -86,6 +93,18 @@ fun EmergencyMenuScreen(
         // Real-time offline TTS status banner (honest per-language readiness)
         OfflineVoiceDiagnosticStrip(ttsStatus = ttsStatus, activeLocale = locale, onStopSpeaking = onStopSpeaking)
 
+        if (gazeSlotPhrases.size == 3) {
+            HandsFreeGazeBar(
+                phrases = gazeSlotPhrases,
+                locale = locale,
+                gazeState = gazeState,
+                pageIndex = gazePageIndex,
+                totalPages = gazeTotalPages,
+                onPhraseConfirmed = onPhraseConfirmed,
+                onNextPage = onNextGazePage,
+            )
+        }
+
         // 8 high-contrast Emergency phrase cards (2-column grid)
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
@@ -104,6 +123,84 @@ fun EmergencyMenuScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HandsFreeGazeBar(
+    phrases: List<EmergencyPhrase>,
+    locale: SupportedLocale,
+    gazeState: GazeUiState?,
+    pageIndex: Int,
+    totalPages: Int,
+    onPhraseConfirmed: (EmergencyPhrase) -> Unit,
+    onNextPage: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Hands-Free Gaze", color = LazarusColors.Navy, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            GazePill(
+                label = "Look ↑ Next (${pageIndex + 1}/$totalPages)",
+                progress = if (gazeState?.activeZone == GazeZone.UP_RETRY) gazeState.dwellProgress else 0f,
+                onClick = onNextPage,
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val zones = listOf(GazeZone.LEFT, GazeZone.CENTER, GazeZone.RIGHT)
+            val labels = listOf("← Left", "• Centre", "Right →")
+            phrases.forEachIndexed { index, phrase ->
+                val active = gazeState?.activeZone == zones[index]
+                GazePill(
+                    label = labels[index],
+                    detail = phrase.textFor(locale),
+                    cue = if (active && zones[index] == GazeZone.CENTER && gazeState?.centerArmed == false) {
+                        "Hold/glance to arm"
+                    } else null,
+                    progress = if (active) gazeState?.dwellProgress ?: 0f else 0f,
+                    onClick = { onPhraseConfirmed(phrase) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GazePill(
+    label: String,
+    progress: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    detail: String? = null,
+    cue: String? = null,
+) {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(LazarusColors.SoftMint)
+            .border(1.dp, LazarusColors.MintBorder, shape)
+            .clickable(onClick = onClick),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+            Text(label, color = LazarusColors.TealDeep, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+            if (detail != null) {
+                Text(detail, color = LazarusColors.Navy, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            if (cue != null) {
+                Text(cue, color = LazarusColors.MutedText, fontSize = 10.sp, maxLines = 2)
+            }
+        }
+        Box(
+            Modifier.align(Alignment.BottomStart)
+                .fillMaxWidth(progress.coerceIn(0f, 1f))
+                .height(3.dp)
+                .background(LazarusColors.Teal),
+        )
     }
 }
 

@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -35,6 +36,7 @@ import com.lazarus.contracts.SupportedLocale
 fun LazarusTopBar(
     usbConnected: Boolean,
     modifier: Modifier = Modifier,
+    onOpenDiagnostics: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -65,27 +67,46 @@ fun LazarusTopBar(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(LazarusColors.SoftMint)
-                .border(1.dp, LazarusColors.MintBorder, CircleShape)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.WifiOff,
-                contentDescription = null,
-                tint = LazarusColors.TealDeep,
-                modifier = Modifier.size(16.dp),
-            )
-            Text(
-                text = if (usbConnected) "USB Connected" else "Offline",
-                color = LazarusColors.TealDeep,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(LazarusColors.SoftMint)
+                    .border(1.dp, LazarusColors.MintBorder, CircleShape)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WifiOff,
+                    contentDescription = null,
+                    tint = LazarusColors.TealDeep,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = if (usbConnected) "USB Connected" else "Offline",
+                    color = LazarusColors.TealDeep,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            if (onOpenDiagnostics != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(LazarusColors.SoftMint)
+                        .clickable(onClick = onOpenDiagnostics),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Open diagnostics",
+                        tint = LazarusColors.TealDeep,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
         }
     }
 }
