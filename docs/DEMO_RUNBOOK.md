@@ -1,6 +1,8 @@
 # Judge demo runbook
 
-This is a prototype tested on healthy volunteers, not a medical device. Numbers in this runbook come only from `BUILD_LOG.md` (Dec 11, 2026). Anything not listed under **Real Measured Numbers** is **PENDING** and must not be presented as measured.
+This is a prototype tested on healthy volunteers, **not a cleared medical device**. Numbers in this runbook come only from `BUILD_LOG.md` (Dec 11, 2026). Anything not listed under **Real Measured Numbers** is **PENDING** and must not be presented as measured. Timed stage script: `DEMO_SCRIPT_3MIN.md`; full number tables: `PITCH_CHEATSHEET.md` §3.
+
+**Vocabulary:** **Core-40** (all 40 core words kept) is the default. `Core-25` is a Diagnostics toggle only; do not switch to it on stage.
 
 ## Device roles
 
@@ -16,11 +18,11 @@ All figures below are copied from `BUILD_LOG.md` section 2. Lip-reading numbers 
 
 | Configuration | Vocab | Held-out clips | Top-1 | Top-3 | OOV rejection |
 |---|---|---:|---:|---:|---|
-| Hybrid A+B (80/20, calibrated, no LM) | 40 words | 81 Test | 39.5% | 74.1% | 45.0% @ 9.9% FR |
-| Hybrid A+B (80/20, calibrated, no LM) | 25 words (`Core-25`) | 50 Test | 54.0% | 80.0% | 42.5% @ 8.0% FR |
-| Hybrid A+B + ICU N-gram LM (canonical ICU seed sentences) | 40 words | 264 combos | 76.6% | 87.2% word Top-3 | Full-sentence Top-3: 17.4% → 65.2% |
+| Hybrid A+B (80/20, calibrated, no LM) | 40 words (`Core-40`, default) | 81 Test | 39.5% | 74.1% | 45.0% @ 9.9% FR (40 OOV clips) |
+| Hybrid A+B (80/20, calibrated, no LM) | 25 words (`Core-25`, Diagnostics) | 50 Test | 54.0% | 80.0% | 42.5% @ 8.0% FR |
+| Hybrid A+B + ICU N-gram LM (canonical ICU seed sentences, offline) | 40 words | 264 combos | 76.6% | 87.2% word Top-3 | Full-sentence Top-3: 17.4% → 65.2%; `"i need blanket"` 0/8 → 8/8 |
 
-- OOV rejection `45.0% @ 9.9% FR` means 45.0% of out-of-vocabulary clips were rejected at a 9.9% false-rejection rate on in-vocabulary clips.
+- OOV rejection `45.0% @ 9.9% FR` means 45.0% of the 40 out-of-vocabulary clips were rejected at a 9.9% false-rejection rate on in-vocabulary clips.
 - Isolated-word accuracy (no LM) is modest: Top-1 39.5% on 40 words. The product relies on Top-3 candidates the user confirms, plus gaze and the LM, rather than on Top-1 alone.
 
 ### 1→5 shot learning curve (Engine A, 81 held-out Test clips, 40 words)
@@ -28,26 +30,26 @@ All figures below are copied from `BUILD_LOG.md` section 2. Lip-reading numbers 
 | Enrolled takes per word | Top-3 |
 |---:|---:|
 | 1 | 43.2% |
-| 5 | 69.1% |
+| 5 | 69.1% (+25.9 pts) |
 
-Top-3 rises from `43.2%` to `69.1%` as enrolled takes per word go from 1 to 5.
+Recorded-take enrollment, not live confirmations. Full 1–5 curve: `PITCH_CHEATSHEET.md` §3B.
 
 ### Real on-device performance (RMX3392, Android 14)
 
 | Metric | Measured value | Condition |
 |---|---|---|
-| MediaPipe FaceLandmarker GPU live throughput | 24.9–27 fps (22–27 ms median) | Live front camera, `480×640` upright |
-| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), CPU EP (default) | 317.3 ms median, 321.5 ms mean, 394.6 ms p90 (`dim=768`, `norm=1.000000`) | CPU EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs |
-| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), XNNPACK EP (tested and rejected) | 413.2 ms median, 426.6 ms mean, 513.0 ms p90 (+95.9 ms slower median than CPU EP on QLinear/ConvInteger INT8 ops) | XNNPACK EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs; default reverted to CPU EP (`useXnnpack=false`) |
-| Offline Android TTS (`"I need water"`) | 145 ms to `onStart`, 0 errors | `en-IN`, offline |
+| MediaPipe FaceLandmarker GPU live throughput | 24.9–27 fps (22–27 ms median, 34–35 ms p90) | Live front camera, `480×640` upright |
+| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), CPU EP (default) | 317.3 ms median, 321.5 ms mean, 394.6 ms p90 (`dim=768`, `norm=1.000000`) | CPU EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs on RMX3392 |
+| ONNX INT8 encoder (`vsr_encoder_int8.onnx`), XNNPACK EP (tested and rejected) | 413.2 ms median, 426.6 ms mean, 513.0 ms p90 (+95.9 ms slower median than CPU EP on QLinear/ConvInteger INT8 ops) | XNNPACK EP, 4 threads, `run_onnx_bench_adb.py`, 20 runs on RMX3392; default reverted to CPU EP (`useXnnpack=false`) |
+| Offline Android TTS (`"I need water"`) | 145 ms to `onStart`, 0 errors | `en-IN`, offline, RMX3392 |
 | Bundled EN/HI/KN offline Emergency WAVs | 0 errors | 24 bundled WAVs via `AudioTrack`; `BUILD_LOG.md` records playback across EN/HI/KN `P02` |
 
 The ONNX CPU median of 317.3 ms is above the `<250 ms` target. Say so if asked. XNNPACK was measured on RMX3392 and was slower (413.2 ms median), so the demo build uses the CPU EP.
 
 ### PENDING: not yet phone-verified
 
-- **Live Gaze 30-pick accuracy and 2-minute 0-false-positive Midas check on RMX3392:** PENDING. Gaze selector results so far are JVM unit tests only (`:core-gaze:test`), not a phone measurement.
-- **Finish Line 3× consecutive Airplane Mode run (Gates 1–8) on RMX3392:** PENDING. Do not claim finish-line completion or the `v1.0-core-demo` tag until `BUILD_LOG.md` records it.
+- **Live Gaze 30-pick accuracy and 2-minute 0-false-positive Midas check on RMX3392:** PENDING until Vivek's 02:30 session. Gaze selector results so far are JVM unit tests only (`:core-gaze:test`), not a phone measurement.
+- **Finish Line 3× consecutive Airplane Mode run (Gates 1–8) on RMX3392:** PENDING until Vivek's 02:30 session. Do not claim finish-line completion or the `v1.0-core-demo` tag until `BUILD_LOG.md` records it.
 - **Live (audience-facing) VSR accuracy:** PENDING. The numbers above are from recorded clips. Do not quote them as results of the live demo.
 
 ## Prepare before the audience
@@ -95,6 +97,8 @@ The benchmark measures encoder timing, not lip-reading accuracy. The finish-line
 Finish-line status: **PENDING: not yet measured on phone**. `BUILD_LOG.md` requires all finish-line gates on RMX3392 in Airplane Mode, 3 consecutive runs with 0 crashes, a build-log update and the `v1.0-core-demo` tag before stretch work, followed by Vivek's explicit OK. Do not invent missing criteria or claim completion from the smoke report.
 
 ## Live sequence and spoken guide
+
+Timed 3:00 version with exact spoken lines: `DEMO_SCRIPT_3MIN.md` (`0:00–0:25` hook + Airplane Mode, `0:25–0:50` Emergency EN, `0:50–1:10` calibration, `1:10–1:55` Word Mode, `1:55–2:15` learning meter, `2:15–2:32` OOV, `2:32–2:45` Undo, `2:45–3:00` Hindi/Kannada closer). Fallbacks per beat:
 
 1. **Offline emergency:** Show Airplane Mode. Open Emergency, tap a phrase in English, then select Hindi and Kannada and tap the corresponding phrase. Listen for each bundled clip. Say: “These emergency phrases play locally without a network.” If a clip is silent, check media volume and the selected language; if unresolved, say playback is unverified and continue without claiming it worked.
 2. **Gaze calibration:** Open gaze calibration and follow the displayed targets. Say: “We calibrate to the person using the device; returning to centre re-arms the next selection.” Live gaze accuracy is PENDING. If calibration or gaze selection fails, use touch for the remaining controls and disclose that gaze is not verified in this demonstration.
