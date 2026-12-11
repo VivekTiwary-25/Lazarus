@@ -8,6 +8,39 @@ import numpy as np
 from eval_suite import preprocess_a
 
 
+def reference_pack_tensor(crops):
+    """Independent mirror of OnnxVisualPreprocessor.packTensor (not using eval_suite).
+
+    Half-up frame indices, 88x88 centre crop ([4:92]), per-clip mean accumulated
+    exactly (integer sum -> float64 divide -> float32), then (p / 255f - mean) / 0.165f.
+    """
+    n = len(crops)
+    indices = [(2 * i * (n - 1) + 28) // 56 for i in range(29)]
+    frames = [crops[index, 4:92, 4:92] for index in indices]
+    pixel_sum = sum(int(frame.astype(np.int64).sum()) for frame in frames)
+    clip_mean = np.float32(float(pixel_sum) / (29.0 * 88.0 * 88.0 * 255.0))
+    tensor = np.stack([(frame.astype(np.float32) / np.float32(255.0) - clip_mean) / np.float32(0.165)
+                       for frame in frames])
+    return tensor[None, None]
+
+
+def check_brightness_invariance(crops, tolerance=1e-5):
+    """A uniform brightness shift must not change the packed tensor.
+
+    Shifts by +20 when there is headroom (otherwise -20, clamped to the darkest
+    pixel); returns the applied shift, or 0 when the clip is saturated at both ends.
+    """
+    low, high = int(crops.min()), int(crops.max())
+    shift = 20 if high <= 235 else -min(20, low)
+    if shift == 0:
+        return 0
+    shifted = (crops.astype(np.int16) + shift).astype(np.uint8)
+    difference = float(np.max(np.abs(preprocess_a(shifted) - preprocess_a(crops))))
+    if difference > tolerance:
+        raise ValueError(f"brightness shift {shift:+d} changed Engine A tensor by {difference:.3g}")
+    return shift
+
+
 def check_clip(clip_dir, onnx_int8, onnx_fp32=None):
     clip_dir = Path(clip_dir)
     with (clip_dir / "meta.json").open(encoding="utf-8") as stream:
@@ -37,13 +70,14 @@ def check_clip(clip_dir, onnx_int8, onnx_fp32=None):
     tensor = preprocess_a(crops)
     if tensor.shape != (1, 1, 29, 88, 88) or tensor.dtype != np.float32:
         raise ValueError("invalid Engine A preprocessing shape or dtype")
-    # Independently check all samples, including Android's half-up temporal rounding.
+    # Independently check all samples (half-up temporal rounding, centre crop,
+    # per-clip mean subtraction) bit-for-bit against the packTensor mirror.
+    expected = reference_pack_tensor(crops)
     for i in range(29):
-        index = (2 * i * (n - 1) + 28) // 56
-        expected = (crops[index, 4:92, 4:92].astype(np.float32) / np.float32(255.0)
-                    - np.float32(0.421)) / np.float32(0.165)
-        if not np.array_equal(tensor[0, 0, i], expected):
+        if not np.array_equal(tensor[0, 0, i], expected[0, 0, i]):
             raise ValueError(f"Engine A preprocessing mismatch at frame {i}")
+    shift = check_brightness_invariance(crops)
+    print(f"Brightness shift invariance: {'shift %+d ok' % shift if shift else 'skipped (clip saturated)'}")
 
     import onnxruntime as ort
 
