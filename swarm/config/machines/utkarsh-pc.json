@@ -53,6 +53,19 @@
       ],
       "enabled": true,
       "tool": "claude"
+    },
+    {
+      "name": "utkarsh-neon",
+      "harness": "agy",
+      "model": "agy/gemini-4-neon-high",
+      "profile": "utkarsh-agy",
+      "usage_provider": "agy",
+      "usage_match": "Gemini",
+      "kinds": [
+        "hard"
+      ],
+      "enabled": true,
+      "tool": "agy"
     }
   ],
   "boss_capable": [
