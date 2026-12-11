@@ -37,6 +37,10 @@ class ClipRecordingStoreTest {
         )
 
         val saved = store.saveClip("vivek", RecordingSplit.TRAIN, "water", 1, clip, saveMidPng = false)
+        val metaJson = java.io.File(saved.dir, "meta.json").readText()
+        assertTrue(metaJson.contains("\"roi_size\": 96"))
+        assertTrue(metaJson.contains("\"articulatory_dim\": 128"))
+        assertTrue(metaJson.contains("\"eye_to_mouth_scale_ratio\": 0.78"))
         assertEquals(12, saved.meta.frameCount)
         assertEquals(1, store.countTakesByWord("vivek", RecordingSplit.TRAIN)["water"])
 

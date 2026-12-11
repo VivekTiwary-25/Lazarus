@@ -57,6 +57,7 @@ data class LoadedRecordedClip(
 class ClipRecordingStore(private val rootDir: File) {
     private val json = Json {
         prettyPrint = true
+        encodeDefaults = true
         ignoreUnknownKeys = true
     }
 
