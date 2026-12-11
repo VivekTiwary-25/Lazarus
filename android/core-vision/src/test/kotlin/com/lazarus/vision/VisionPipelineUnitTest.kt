@@ -2,6 +2,7 @@ package com.lazarus.vision
 
 import com.lazarus.contracts.VsrDimensions
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -90,6 +91,8 @@ class VisionPipelineUnitTest {
         val outB = extB.extract(100L, xsB, ysB, aspectRatio = 1f, blendshapes = mapOf("jawOpen" to 0.4f))!!
 
         assertEquals(VsrDimensions.ARTICULATORY_DIM, outA.feature128.size)
+        assertTrue(outA.feature128.all { it.isFinite() })
+        assertTrue(outB.feature128.all { it.isFinite() })
         val normA = sqrt(outA.feature128.fold(0f) { acc, v -> acc + v * v })
         assertEquals(1f, normA, 1e-3f)
 
@@ -140,6 +143,8 @@ class VisionPipelineUnitTest {
         // 5 pre-roll + 6 active + 4 silence = 15 frames
         assertEquals(15, clip.mouthCrops96.size)
         assertEquals(15, clip.articulatorySeq.size)
+        assertEquals(1099L, clip.startMs)
+        assertEquals(ts, clip.endMs)
         assertEquals(0.16f, clip.peakMotionEnergy, 1e-4f)
     }
 
@@ -156,5 +161,128 @@ class VisionPipelineUnitTest {
         )!!
         assertTrue("Looking right should yield positive irisHorizontalRatio: ${gazeRight.irisHorizontalRatio}", gazeRight.irisHorizontalRatio > 0.3f)
         assertTrue("Looking right should yield high lookRightBlendshape", gazeRight.lookRightBlendshape > 0.6f)
+    }
+
+    private fun feedFrame(
+        vad: VisualVad,
+        id: Int,
+        energy: Float,
+        auto: Boolean = true,
+    ): VisualVad.VadEvent = vad.feed(
+        id.toLong(),
+        ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE) { id.toByte() },
+        FloatArray(VsrDimensions.ARTICULATORY_DIM) { id.toFloat() },
+        energy,
+        auto,
+    )
+
+    private fun assertClipFrames(event: VisualVad.VadEvent, ids: List<Int>, peak: Float) {
+        assertTrue("Expected ClipReady, got $event", event is VisualVad.VadEvent.ClipReady)
+        val clip = (event as VisualVad.VadEvent.ClipReady).clip
+        assertEquals(ids.first().toLong(), clip.startMs)
+        assertEquals(ids.last().toLong(), clip.endMs)
+        assertEquals(ids, clip.mouthCrops96.map { it[0].toInt() })
+        assertEquals(ids.map { it.toFloat() }, clip.articulatorySeq.map { it[0] })
+        assertEquals(peak, clip.peakMotionEnergy, 1e-6f)
+    }
+
+    @Test
+    fun shortAutoBurstIsDiscarded() {
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, endSilenceFrames = 2, minClipFrames = 5)
+        assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 1, 0.2f))
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 2, 0.2f))
+        assertTrue(feedFrame(vad, 3, 0f) is VisualVad.VadEvent.Capturing)
+        assertEquals(VisualVad.VadEvent.DiscardedTooShort(4), feedFrame(vad, 4, 0f))
+        assertFalse(vad.isCapturing)
+        assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 5, 0f))
+    }
+
+    @Test
+    fun manualCaptureWorksWithAutoTriggerDisabled() {
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, endSilenceFrames = 1, minClipFrames = 3)
+        assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 1, 0.8f, auto = false))
+        assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 2, 0.7f, auto = false))
+        assertFalse(vad.isCapturing)
+        vad.startManualCapture()
+        assertTrue(vad.isCapturing)
+        assertTrue(feedFrame(vad, 3, 0f, auto = false) is VisualVad.VadEvent.Capturing)
+        assertTrue(feedFrame(vad, 4, 0f, auto = false) is VisualVad.VadEvent.Capturing)
+        assertClipFrames(vad.stopManualCapture(), listOf(1, 2, 3, 4), 0.8f)
+        assertFalse(vad.isCapturing)
+        assertEquals(VisualVad.VadEvent.Idle, vad.stopManualCapture())
+    }
+
+    @Test
+    fun faceLossFinalizesCaptureAndResetAbortsWithoutLeakingFrames() {
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, minClipFrames = 2)
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 1, 0.2f))
+        feedFrame(vad, 2, 0.3f)
+        // Face loss finalizes a long-enough capture; it does not discard it.
+        assertClipFrames(vad.onFaceLost(), listOf(1, 2), 0.3f)
+        assertFalse(vad.isCapturing)
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 3, 0.4f))
+        assertEquals(VisualVad.VadEvent.DiscardedTooShort(1), vad.onFaceLost())
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 4, 0.5f))
+        feedFrame(vad, 5, 0.6f)
+        vad.reset()
+        assertFalse(vad.isCapturing)
+        assertEquals(0, vad.currentFrameCount)
+        assertEquals(VisualVad.VadEvent.Idle, vad.stopManualCapture())
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 6, 0.2f))
+        feedFrame(vad, 7, 0.25f)
+        assertClipFrames(vad.onFaceLost(), listOf(6, 7), 0.25f)
+    }
+
+    @Test
+    fun maxFrameCapFinalizesContinuousSpeech() {
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3, maxClipFrames = 4)
+        assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 1, 0.1f))
+        assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 2, 0.2f))
+        assertTrue(feedFrame(vad, 3, 0.3f) is VisualVad.VadEvent.Capturing)
+        assertClipFrames(feedFrame(vad, 4, 0.4f), listOf(1, 2, 3, 4), 0.4f)
+        assertFalse(vad.isCapturing)
+        assertEquals(0, vad.currentFrameCount)
+    }
+
+    @Test
+    fun oneEuroSmoothsJitterTracksStepAndResets() {
+        val filter = OneEuroFilter()
+        assertEquals(0.0, filter.filter(0, 0.0), 0.0)
+        var sumSquared = 0.0
+        for (i in 1..100) {
+            val input = if (i % 2 == 0) -1.0 else 1.0
+            val output = filter.filter(i * 10L, input)
+            assertTrue(output.isFinite())
+            sumSquared += output * output
+        }
+        assertTrue("Jitter should be attenuated", sumSquared / 100 < 0.1)
+        var step = 0.0
+        for (i in 101..200) {
+            step = filter.filter(i * 10L, 5.0)
+            assertTrue(step.isFinite())
+        }
+        assertEquals(5.0, step, 0.01)
+        filter.reset()
+        assertEquals(-3.0, filter.filter(2010, -3.0), 0.0)
+        assertEquals(-3.0, filter.filter(2020, Double.NaN), 0.0)
+        assertEquals(-3.0, filter.filter(2030, Double.POSITIVE_INFINITY), 0.0)
+    }
+
+    @Test
+    fun articulatoryMotionAndResetUseOnlyCurrentLandmarks() {
+        val extractor = ArticulatoryExtractor()
+        val (xs1, ys1) = syntheticFaceLandmarks(mouthOpen = 0.01f)
+        val (xs2, ys2) = syntheticFaceLandmarks(mouthOpen = 0.08f)
+        val first = extractor.extract(100, xs1, ys1, 1f, emptyMap())!!
+        val moved = extractor.extract(133, xs2, ys2, 1f, emptyMap())!!
+        assertEquals(0f, first.lipMotionEnergy, 0f)
+        assertTrue(moved.lipMotionEnergy > 0f)
+        assertTrue(moved.feature128.all { it.isFinite() })
+        assertEquals(1f, sqrt(moved.feature128.sumOf { (it * it).toDouble() }).toFloat(), 1e-5f)
+        assertTrue(moved.feature128.drop(64).any { it != 0f })
+        extractor.reset()
+        val afterReset = extractor.extract(166, xs2, ys2, 1f, emptyMap())!!
+        assertEquals(0f, afterReset.lipMotionEnergy, 0f)
+        assertTrue(afterReset.feature128.drop(64).all { it == 0f })
     }
 }
