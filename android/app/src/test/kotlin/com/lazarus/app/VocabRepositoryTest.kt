@@ -208,7 +208,7 @@ class VocabRepositoryTest {
 
     @Test
     fun formatSentenceForHindiAndKannadaCoversDynamicTemplates() {
-        // "i want <core40>" and "i need <unseen>"
+        // Dynamic "i want <core40>" and canonical oxygen templates
         assertEquals(
             "मुझे खाना चाहिए।",
             VocabRepository.formatSentenceForLocale(listOf("i", "want", "food"), SupportedLocale.HI_IN),
@@ -218,21 +218,21 @@ class VocabRepositoryTest {
             VocabRepository.formatSentenceForLocale(listOf("i", "want", "food"), SupportedLocale.KN_IN),
         )
         assertEquals(
-            "मुझे oxygen चाहिए।",
+            "मुझे ऑक्सीजन चाहिए।",
             VocabRepository.formatSentenceForLocale(listOf("i", "need", "oxygen"), SupportedLocale.HI_IN),
         )
         assertEquals(
-            "ನನಗೆ oxygen ಬೇಕು.",
+            "ನನಗೆ ಆಮ್ಲಜನಕ ಬೇಕು.",
             VocabRepository.formatSentenceForLocale(listOf("i", "need", "oxygen"), SupportedLocale.KN_IN),
         )
 
-        // "i feel <core40>" and "i feel <unseen>"
+        // Canonical tiredness and dynamic "i feel <unseen>" templates
         assertEquals(
-            "मुझे थकान लग रहा है।",
+            "मुझे थकान हो रही है।",
             VocabRepository.formatSentenceForLocale(listOf("i", "feel", "tired"), SupportedLocale.HI_IN),
         )
         assertEquals(
-            "ನನಗೆ ಸುಸ್ತು ಅನಿಸುತ್ತಿದೆ.",
+            "ನನಗೆ ಸುಸ್ತಾಗಿದೆ.",
             VocabRepository.formatSentenceForLocale(listOf("i", "feel", "tired"), SupportedLocale.KN_IN),
         )
         assertEquals(
@@ -267,13 +267,13 @@ class VocabRepositoryTest {
             assertNotEquals("Expected localized KN word for '$word'", word, kn)
         }
 
-        // Known core words without a sentence template
+        // Canonical polite request uses a complete sentence rather than word-by-word lookup
         assertEquals(
-            "और पानी कृपया",
+            "कृपया मुझे और पानी दीजिए।",
             VocabRepository.formatSentenceForLocale(listOf("more", "water", "please"), SupportedLocale.HI_IN),
         )
         assertEquals(
-            "ಇನ್ನೂ ನೀರು ದಯವಿಟ್ಟು",
+            "ದಯವಿಟ್ಟು ನನಗೆ ಇನ್ನಷ್ಟು ನೀರು ಕೊಡಿ.",
             VocabRepository.formatSentenceForLocale(listOf("more", "water", "please"), SupportedLocale.KN_IN),
         )
 
