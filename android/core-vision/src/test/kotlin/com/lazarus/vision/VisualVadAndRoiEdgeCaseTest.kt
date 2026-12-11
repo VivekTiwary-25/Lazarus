@@ -1,0 +1,147 @@
+package com.lazarus.vision
+
+import com.lazarus.contracts.VsrDimensions
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.cos
+import kotlin.math.sin
+
+class VisualVadAndRoiEdgeCaseTest {
+    private fun feed(vad: VisualVad, id: Int, energy: Float): VisualVad.VadEvent = vad.feed(
+        timestampMs = id.toLong(),
+        mouthCrop96 = ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE) { id.toByte() },
+        articulatory128 = FloatArray(VsrDimensions.ARTICULATORY_DIM) { id.toFloat() },
+        lipMotionEnergy = energy,
+    )
+
+    @Test
+    fun speechStartIsSingleAndClipIncludesPrerollAndSilenceHangtime() {
+        val vad = VisualVad(
+            startThreshold = 0.08f,
+            endThreshold = 0.04f,
+            preRollFrames = 5,
+            startTriggerFrames = 3,
+            endSilenceFrames = 7,
+            minClipFrames = 12,
+            maxClipFrames = 45,
+        )
+        repeat(5) { assertEquals(VisualVad.VadEvent.Idle, feed(vad, it, 0.01f)) }
+
+        var starts = 0
+        repeat(3) { index ->
+            val event = feed(vad, 5 + index, 0.12f)
+            if (event is VisualVad.VadEvent.SpeechStarted) starts++
+        }
+        repeat(4) { index ->
+            val event = feed(vad, 8 + index, 0.15f)
+            if (event is VisualVad.VadEvent.SpeechStarted) starts++
+        }
+        var finalEvent: VisualVad.VadEvent = VisualVad.VadEvent.Idle
+        repeat(7) { index -> finalEvent = feed(vad, 12 + index, 0.01f) }
+
+        assertEquals(1, starts)
+        assertTrue("Expected ClipReady, got $finalEvent", finalEvent is VisualVad.VadEvent.ClipReady)
+        val clip = (finalEvent as VisualVad.VadEvent.ClipReady).clip
+        assertTrue(clip.mouthCrops96.size in 12..45)
+        assertEquals(clip.mouthCrops96.size, clip.articulatorySeq.size)
+        assertEquals(3, clip.mouthCrops96.first()[0].toInt())
+        assertEquals(18, clip.mouthCrops96.last()[0].toInt())
+        assertFalse(vad.isCapturing)
+    }
+
+    @Test
+    fun twoFrameNoiseSpikeNeverProducesClip() {
+        val vad = VisualVad()
+        val events = (0 until 20).map { id ->
+            feed(vad, id, if (id in 5..6) 0.5f else 0f)
+        }
+        assertFalse(events.any { it is VisualVad.VadEvent.ClipReady })
+        assertFalse(events.any { it is VisualVad.VadEvent.SpeechStarted })
+        assertFalse(vad.isCapturing)
+    }
+
+    @Test
+    fun maxDurationBoundsClipAndVadCanCaptureNextUtterance() {
+        val vad = VisualVad(preRollFrames = 5, startTriggerFrames = 3, minClipFrames = 12, maxClipFrames = 45)
+        var completed: VisualVad.VadEvent? = null
+        for (id in 0 until 70) {
+            val event = feed(vad, id, 0.2f)
+            if (event is VisualVad.VadEvent.ClipReady) {
+                completed = event
+                break
+            }
+        }
+        assertTrue("Expected max-duration ClipReady, got $completed", completed is VisualVad.VadEvent.ClipReady)
+        val clip = (completed as VisualVad.VadEvent.ClipReady).clip
+        assertEquals(45, clip.mouthCrops96.size)
+        assertFalse(vad.isCapturing)
+        assertEquals(0, vad.currentFrameCount)
+
+        val restart = (100 until 103).map { feed(vad, it, 0.2f) }
+        assertTrue(restart.last() is VisualVad.VadEvent.SpeechStarted)
+        assertTrue(vad.isCapturing)
+    }
+
+    @Test
+    fun resetDuringUtteranceClearsFramesWithoutPartialClip() {
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3)
+        feed(vad, 0, 0.2f)
+        assertTrue(feed(vad, 1, 0.2f) is VisualVad.VadEvent.SpeechStarted)
+        feed(vad, 2, 0.2f)
+        assertTrue(vad.currentFrameCount > 0)
+
+        vad.reset()
+        assertFalse(vad.isCapturing)
+        assertEquals(0, vad.currentFrameCount)
+        assertEquals(VisualVad.VadEvent.Idle, feed(vad, 3, 0f))
+        assertFalse(vad.isCapturing)
+    }
+
+    @Test
+    fun articulatoryExtractorReturnsFinite128DimensionalFeaturesForDegenerateAndScaledLandmarks() {
+        val extractor = ArticulatoryExtractor()
+        for ((timestamp, landmarks) in listOf(
+            0L to landmarks(scale = 1f, collapsedMouth = false),
+            33L to landmarks(scale = 1f, collapsedMouth = true),
+            66L to landmarks(scale = 10_000f, collapsedMouth = false),
+        )) {
+            val output = extractor.extract(timestamp, landmarks.first, landmarks.second, 1f, emptyMap())
+            assertTrue("Extractor rejected valid eye geometry at $timestamp", output != null)
+            val features = output!!.feature128
+            assertEquals(VsrDimensions.ARTICULATORY_DIM, features.size)
+            assertTrue("Non-finite feature at $timestamp", features.all(Float::isFinite))
+            assertTrue(output.lipMotionEnergy.isFinite())
+            assertTrue(output.outerMar.isFinite())
+            assertTrue(output.innerMar.isFinite())
+        }
+    }
+
+    private fun landmarks(scale: Float, collapsedMouth: Boolean): Pair<FloatArray, FloatArray> {
+        val xs = FloatArray(478) { 0.5f }
+        val ys = FloatArray(478) { 0.5f }
+        fun point(index: Int, x: Float, y: Float) {
+            xs[index] = 0.5f + x * scale
+            ys[index] = 0.5f + y * scale
+        }
+
+        point(33, -0.18f, -0.12f)
+        point(133, -0.08f, -0.12f)
+        point(362, 0.08f, -0.12f)
+        point(263, 0.18f, -0.12f)
+        if (!collapsedMouth) {
+            val lips = mapOf(
+                61 to (-0.07f to 0.12f), 185 to (-0.05f to 0.105f), 40 to (-0.03f to 0.10f),
+                39 to (-0.02f to 0.098f), 37 to (-0.01f to 0.096f), 0 to (0f to 0.09f),
+                267 to (0.01f to 0.096f), 269 to (0.02f to 0.098f), 270 to (0.03f to 0.10f),
+                409 to (0.05f to 0.105f), 291 to (0.07f to 0.12f), 146 to (-0.04f to 0.14f),
+                17 to (0f to 0.155f), 78 to (-0.055f to 0.12f), 81 to (-0.02f to 0.11f),
+                13 to (0f to 0.11f), 311 to (0.02f to 0.11f), 308 to (0.055f to 0.12f),
+                402 to (0.02f to 0.13f), 14 to (0f to 0.13f), 178 to (-0.02f to 0.13f),
+            )
+            for ((index, coordinates) in lips) point(index, coordinates.first, coordinates.second)
+        }
+        return xs to ys
+    }
+}
