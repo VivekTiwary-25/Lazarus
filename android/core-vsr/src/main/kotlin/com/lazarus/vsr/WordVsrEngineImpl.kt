@@ -222,10 +222,15 @@ class WordVsrEngineImpl(
             val bStr = if (b != null) String.format(Locale.US, "%.3f", b) else "-"
             String.format(Locale.US, "%s(H=%.3f,A=%s,B=%s,s=%.2f)", c.wordId, c.visualSimilarity, aStr, bStr, c.score)
         } ?: ""
+        val visTop3Text = ranking?.candidates
+            ?.sortedByDescending { it.visualSimilarity }
+            ?.take(3)
+            ?.joinToString(", ") { c -> String.format(Locale.US, "%s(%.3f)", c.wordId, c.visualSimilarity) }
+            ?: ""
         val decision = if (rejection == null) "ACCEPT" else "REJECT:$rejection"
         val line = String.format(
             Locale.US,
-            "predict clip=%s frames=%d peak=%.3f meanGray=%.1f mode=%s decision=%s maxSim=%.4f margin=%.4f tauSim=%.3f tauMargin=%.4f minMotion=%.3f latencyMs=%d top3=[%s]",
+            "predict clip=%s frames=%d peak=%.3f meanGray=%.1f mode=%s decision=%s maxSim=%.4f margin=%.4f tauSim=%.3f tauMargin=%.4f minMotion=%.3f latencyMs=%d top3=[%s] visTop3=[%s]",
             clip.clipId,
             clip.mouthCrops96.size,
             clip.peakMotionEnergy,
@@ -239,6 +244,7 @@ class WordVsrEngineImpl(
             thresholds.minMotionEnergy,
             latencyMs,
             top3Text,
+            visTop3Text,
         )
         logSink(LOG_TAG, line)
     }

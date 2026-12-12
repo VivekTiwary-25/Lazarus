@@ -5,6 +5,7 @@ import com.lazarus.contracts.FrameTelemetry
 import com.lazarus.contracts.LazarusMode
 import com.lazarus.vision.VisualVad
 import java.util.UUID
+import kotlin.math.abs
 
 /** Routes camera frames to the active mode without depending on Android APIs. */
 class ModeFrameRouter(
@@ -15,6 +16,7 @@ class ModeFrameRouter(
     private val onVadCaptureDiscarded: () -> Unit = {},
     private val onClipReady: (CapturedClip) -> Unit = {},
     private val onVadStatus: (String, isCapturing: Boolean) -> Unit = { _, _ -> },
+    private val maxVadHeadYawDeg: Float = DEFAULT_MAX_VAD_HEAD_YAW_DEG,
 ) {
     private data class RecorderFrameItem(
         val timestampMs: Long,
@@ -55,12 +57,14 @@ class ModeFrameRouter(
                     val art = frame.articulatory128
                     handleVadEvent(
                         if (frame.faceDetected && crop != null && art != null) {
+                            val yawDeg = frame.gazeRawSignal?.headYawDeg
+                            val frontalEnough = yawDeg == null || !yawDeg.isFinite() || abs(yawDeg) <= maxVadHeadYawDeg
                             visualVad.feed(
                                 timestampMs = frame.timestampMs,
                                 mouthCrop96 = crop,
                                 articulatory128 = art,
                                 lipMotionEnergy = frame.lipMotionEnergy,
-                                autoTriggerEnabled = true,
+                                autoTriggerEnabled = frontalEnough,
                             )
                         } else {
                             visualVad.onFaceLost()
@@ -159,7 +163,8 @@ class ModeFrameRouter(
         }
     }
 
-    private companion object {
-        const val MAX_RECORDER_FRAMES = 60
+    companion object {
+        const val DEFAULT_MAX_VAD_HEAD_YAW_DEG = 18f
+        private const val MAX_RECORDER_FRAMES = 60
     }
 }

@@ -41,7 +41,7 @@ class RuntimeAndRouterStressTest {
         val expectedEmergencyFrames = mutableListOf<Long>()
         val clips = mutableListOf<CapturedClip>()
         val router = ModeFrameRouter(
-            visualVad = VisualVad(targetPadFrames = 0),
+            visualVad = VisualVad(targetPadFrames = 0, warmupFrames = 0, maxClipBrightnessJump = 0f),
             onWordTelemetry = {
                 assertEquals(LazarusMode.WORD_MODE, mode)
                 wordFrames += it.timestampMs
@@ -104,7 +104,7 @@ class RuntimeAndRouterStressTest {
         val statuses = mutableListOf<Pair<String, Boolean>>()
         val telemetry = mutableListOf<Long>()
         val router = ModeFrameRouter(
-            visualVad = VisualVad(targetPadFrames = 0),
+            visualVad = VisualVad(targetPadFrames = 0, warmupFrames = 0, maxClipBrightnessJump = 0f),
             onWordTelemetry = { telemetry += it.timestampMs },
             onVadSpeechStarted = { speechStarts++ },
             onClipReady = { clips += it },

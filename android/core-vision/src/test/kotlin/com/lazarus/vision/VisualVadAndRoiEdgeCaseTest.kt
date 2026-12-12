@@ -27,6 +27,7 @@ class VisualVadAndRoiEdgeCaseTest {
             minClipFrames = 12,
             maxClipFrames = 45,
             targetPadFrames = 0,
+            warmupFrames = 0,
         )
         repeat(5) { assertEquals(VisualVad.VadEvent.Idle, feed(vad, it, 0.01f)) }
 
@@ -76,7 +77,7 @@ class VisualVadAndRoiEdgeCaseTest {
 
     @Test
     fun hysteresisBurstTriggersAndPeakCentersShortClipTo34Frames() {
-        val vad = VisualVad()
+        val vad = VisualVad(warmupFrames = 0, maxClipBrightnessJump = 0f)
         // 12 quiet pre-roll frames, then a plosive burst (0.06, 0.45, 0.07) -> 3 active >= 0.055 with peak >= 0.20!
         for (i in 0 until 12) assertEquals(VisualVad.VadEvent.Idle, feed(vad, i, 0.01f))
         assertEquals(VisualVad.VadEvent.Idle, feed(vad, 12, 0.06f))
@@ -103,6 +104,93 @@ class VisualVadAndRoiEdgeCaseTest {
     }
 
     @Test
+    fun longClipOver34FramesIsPeakCenterCroppedTo34Frames() {
+        val vad = VisualVad(warmupFrames = 0, maxClipBrightnessJump = 0f)
+        // 12 quiet pre-roll + 22 active (peak at id=25, raw idx 22 of 41) + 7 quiet -> cropped to 34 centered on id=25.
+        for (i in 0 until 12) assertEquals(VisualVad.VadEvent.Idle, feed(vad, i, 0.01f))
+        assertEquals(VisualVad.VadEvent.Idle, feed(vad, 12, 0.14f))
+        assertEquals(VisualVad.VadEvent.Idle, feed(vad, 13, 0.14f))
+        assertTrue(feed(vad, 14, 0.14f) is VisualVad.VadEvent.SpeechStarted)
+        for (i in 15 until 37) {
+            val energy = if (i == 25) 0.50f else 0.14f
+            assertTrue(feed(vad, i, energy) is VisualVad.VadEvent.Capturing)
+        }
+        var clipReady: VisualVad.VadEvent.ClipReady? = null
+        for (i in 37 until 50) {
+            val ev = feed(vad, i, 0.01f)
+            if (ev is VisualVad.VadEvent.ClipReady) {
+                clipReady = ev
+                break
+            }
+        }
+        assertTrue("Expected cropped ClipReady", clipReady != null)
+        val clip = clipReady!!.clip
+        assertEquals(34, clip.mouthCrops96.size)
+        assertEquals(34, clip.articulatorySeq.size)
+        // Raw clip is ids 3..43 (41 frames); id=25 is raw idx 22 -> start=22-17=5 (ids 8..41), peak at idx 17!
+        val peakIdxInCropped = clip.mouthCrops96.indexOfFirst { it[0].toInt() == 25 }
+        assertEquals(17, peakIdxInCropped)
+        assertEquals(8L, clip.startMs)
+        assertEquals(41L, clip.endMs)
+    }
+
+    @Test
+    fun warmupBlocksPickupResetAndFaceReentrySpikesFor15Frames() {
+        val vad = VisualVad()
+        val steadyCrop = ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE) { 130.toByte() }
+        val art = FloatArray(VsrDimensions.ARTICULATORY_DIM)
+
+        // Initial 15 pickup/reentry frames with huge spike energy=0.65 must NEVER trigger.
+        for (i in 0 until 15) {
+            assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), steadyCrop, art, 0.65f))
+        }
+        // Frames 15..17 after warmup trigger normally.
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(15L, steadyCrop, art, 0.25f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(16L, steadyCrop, art, 0.25f))
+        assertTrue(vad.feed(17L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
+
+        // onFaceLost resets warmup to 15 frames again.
+        vad.onFaceLost()
+        for (i in 20 until 35) {
+            assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), steadyCrop, art, 0.65f))
+        }
+        // reset() also resets warmup to 15 frames.
+        vad.reset()
+        for (i in 40 until 55) {
+            assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), steadyCrop, art, 0.65f))
+        }
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(55L, steadyCrop, art, 0.25f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(56L, steadyCrop, art, 0.25f))
+        assertTrue(vad.feed(57L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
+    }
+
+    @Test
+    fun suddenBrightnessJumpInAutoClipIsDiscardedQuietlyWhileSteadyPasses() {
+        val vad = VisualVad(warmupFrames = 0)
+        val art = FloatArray(VsrDimensions.ARTICULATORY_DIM)
+        fun crop(gray: Int) = ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE) { gray.toByte() }
+
+        // Hand-pass shadow: steady 130 pre-roll, then sudden drop to 60 (span = 70 > 30) -> discarded quietly.
+        for (i in 0 until 12) assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), crop(130), art, 0.01f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(12L, crop(60), art, 0.35f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(13L, crop(60), art, 0.35f))
+        assertTrue(vad.feed(14L, crop(60), art, 0.35f) is VisualVad.VadEvent.SpeechStarted)
+        var handDone: VisualVad.VadEvent = VisualVad.VadEvent.Idle
+        for (i in 15 until 22) handDone = vad.feed(i.toLong(), crop(130), art, 0.01f)
+        assertEquals(VisualVad.VadEvent.Idle, handDone)
+        assertFalse(vad.isCapturing)
+
+        // Steady lighting (125..140, span = 15 <= 30) passes cleanly.
+        for (i in 30 until 42) assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), crop(130), art, 0.01f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(42L, crop(135), art, 0.30f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(43L, crop(140), art, 0.30f))
+        assertTrue(vad.feed(44L, crop(125), art, 0.30f) is VisualVad.VadEvent.SpeechStarted)
+        var steadyDone: VisualVad.VadEvent = VisualVad.VadEvent.Idle
+        for (i in 45 until 52) steadyDone = vad.feed(i.toLong(), crop(130), art, 0.01f)
+        assertTrue("Expected steady ClipReady, got $steadyDone", steadyDone is VisualVad.VadEvent.ClipReady)
+    }
+
+    @Test
     fun subThresholdPeakAutoCaptureIsDiscardedQuietly() {
         // Explicit startThreshold=0.05 so it triggers, but minClipPeakEnergy=0.125 discards weak auto capture quietly.
         val vad = VisualVad(
@@ -113,6 +201,7 @@ class VisualVadAndRoiEdgeCaseTest {
             endSilenceFrames = 4,
             minClipFrames = 8,
             minClipPeakEnergy = 0.125f,
+            warmupFrames = 0,
         )
         val energies = List(4) { 0.01f } + List(5) { 0.09f } + List(5) { 0.01f }
         val events = energies.mapIndexed { i, e -> feed(vad, i, e) }
@@ -123,7 +212,7 @@ class VisualVadAndRoiEdgeCaseTest {
 
     @Test
     fun maxDurationBoundsClipAndVadCanCaptureNextUtterance() {
-        val vad = VisualVad(preRollFrames = 5, startTriggerFrames = 3, minClipFrames = 12, maxClipFrames = 45)
+        val vad = VisualVad(preRollFrames = 5, startTriggerFrames = 3, minClipFrames = 12, maxClipFrames = 45, targetPadFrames = 0, warmupFrames = 0, maxClipBrightnessJump = 0f)
         var completed: VisualVad.VadEvent? = null
         for (id in 0 until 70) {
             val event = feed(vad, id, 0.2f)
@@ -145,7 +234,7 @@ class VisualVadAndRoiEdgeCaseTest {
 
     @Test
     fun resetDuringUtteranceClearsFramesWithoutPartialClip() {
-        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3)
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3, warmupFrames = 0)
         feed(vad, 0, 0.2f)
         assertTrue(feed(vad, 1, 0.2f) is VisualVad.VadEvent.SpeechStarted)
         feed(vad, 2, 0.2f)

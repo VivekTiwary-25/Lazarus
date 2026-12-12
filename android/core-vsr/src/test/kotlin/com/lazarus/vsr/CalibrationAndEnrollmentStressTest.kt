@@ -73,15 +73,15 @@ class CalibrationAndEnrollmentStressTest {
         val hybrid = VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY
         val pretrained = VsrEngineMode.PRETRAINED_ONLY
         fun evaluate(mode: VsrEngineMode, top: Float) =
-            gate.evaluate(12, 0.8f, mode, listOf(top) + List(39) { 0.78f })
+            gate.evaluate(12, 0.8f, mode, listOf(top) + List(39) { 0.74f })
         assertNull(evaluate(hybrid, 0.91f))
         assertNull(evaluate(pretrained, 0.91f))
         assertEquals("LOW_SIMILARITY", evaluate(hybrid, 0.82f))
-        assertEquals("LOW_SIMILARITY", evaluate(pretrained, 0.81f))
-        assertNull(evaluate(hybrid, 0.855f))
-        assertEquals("LOW_SIMILARITY", evaluate(hybrid, Math.nextDown(0.855f)))
-        assertNull(evaluate(pretrained, 0.821f))
-        assertEquals("LOW_SIMILARITY", evaluate(pretrained, Math.nextDown(0.821f)))
+        assertEquals("LOW_SIMILARITY", evaluate(pretrained, 0.78f))
+        assertNull(evaluate(hybrid, 0.825f))
+        assertEquals("LOW_SIMILARITY", evaluate(hybrid, Math.nextDown(0.825f)))
+        assertNull(evaluate(pretrained, 0.785f))
+        assertEquals("LOW_SIMILARITY", evaluate(pretrained, Math.nextDown(0.785f)))
     }
 
     @Test

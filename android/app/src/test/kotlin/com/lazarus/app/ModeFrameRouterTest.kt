@@ -1,6 +1,7 @@
 package com.lazarus.app
 
 import com.lazarus.contracts.FrameTelemetry
+import com.lazarus.contracts.GazeRawFrame
 import com.lazarus.contracts.LazarusMode
 import com.lazarus.vision.VisualVad
 import org.junit.Assert.assertEquals
@@ -33,7 +34,7 @@ class ModeFrameRouterTest {
     fun disabledLipVadResetsPendingSpeechDetection() {
         var speechStarts = 0
         val router = ModeFrameRouter(
-            visualVad = VisualVad(startTriggerFrames = 3),
+            visualVad = VisualVad(startTriggerFrames = 3, warmupFrames = 0),
             onVadSpeechStarted = { speechStarts++ },
         )
 
@@ -54,7 +55,7 @@ class ModeFrameRouterTest {
         var discards = 0
         var clips = 0
         val router = ModeFrameRouter(
-            visualVad = VisualVad(),
+            visualVad = VisualVad(warmupFrames = 0),
             onVadSpeechStarted = { speechStarts++ },
             onVadCaptureDiscarded = { discards++ },
             onClipReady = { clips++ },
@@ -67,6 +68,45 @@ class ModeFrameRouterTest {
         assertEquals(1, speechStarts)
         assertEquals(1, discards)
         assertEquals(0, clips)
+    }
+
+    @Test
+    fun sidewaysHeadYawSuppressesAutoTriggerWhileFrontalYawTriggers() {
+        var speechStarts = 0
+        val router = ModeFrameRouter(
+            visualVad = VisualVad(warmupFrames = 0),
+            onVadSpeechStarted = { speechStarts++ },
+        )
+
+        fun gazeWithYaw(ts: Long, yawDeg: Float) = GazeRawFrame(
+            timestampMs = ts,
+            irisHorizontalRatio = 0f,
+            lookLeftBlendshape = 0f,
+            lookRightBlendshape = 0f,
+            lookUpBlendshape = 0f,
+            blinkLeft = 0.1f,
+            blinkRight = 0.1f,
+            headYawDeg = yawDeg,
+        )
+
+        // Sideways head turn (yaw=30 deg and -25 deg) must never auto-trigger even with high lip energy.
+        var ts = 1L
+        repeat(5) {
+            router.onFrame(syntheticFrame(ts, energy = 0.40f, gaze = gazeWithYaw(ts, 30f)), lipVadEnabled = true)
+            ts++
+        }
+        repeat(5) {
+            router.onFrame(syntheticFrame(ts, energy = 0.40f, gaze = gazeWithYaw(ts, -25f)), lipVadEnabled = true)
+            ts++
+        }
+        assertEquals(0, speechStarts)
+
+        // Frontal face (yaw=4 deg) triggers cleanly after 3 frames.
+        repeat(3) {
+            router.onFrame(syntheticFrame(ts, energy = 0.30f, gaze = gazeWithYaw(ts, 4f)), lipVadEnabled = true)
+            ts++
+        }
+        assertEquals(1, speechStarts)
     }
 
     @Test
@@ -95,16 +135,16 @@ class ModeFrameRouterTest {
         assertNull(router.stopRecorderCapture())
     }
 
-    private fun syntheticFrame(timestamp: Long, energy: Float = 0.1f) = FrameTelemetry(
+    private fun syntheticFrame(timestamp: Long, energy: Float = 0.1f, gaze: GazeRawFrame? = null) = FrameTelemetry(
         timestampMs = timestamp,
         faceDetected = true,
         lipsTracked = true,
-        eyesTracked = false,
+        eyesTracked = gaze != null,
         faceBoxNorm = floatArrayOf(0f, 0f, 1f, 1f),
         nineNeutralDotsNorm = FloatArray(18),
         lipMotionEnergy = energy,
         mouthCrop96Gray = ByteArray(96 * 96),
         articulatory128 = FloatArray(128),
-        gazeRawSignal = null,
+        gazeRawSignal = gaze,
     )
 }

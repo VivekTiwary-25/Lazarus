@@ -22,6 +22,8 @@ class VisualVad(
     val burstPeakThreshold: Float = DEFAULT_BURST_PEAK_THRESHOLD,
     val targetPadFrames: Int = DEFAULT_TARGET_PAD_FRAMES,
     val minClipPeakEnergy: Float = DEFAULT_MIN_CLIP_PEAK_ENERGY,
+    val warmupFrames: Int = DEFAULT_WARMUP_FRAMES,
+    val maxClipBrightnessJump: Float = DEFAULT_MAX_CLIP_BRIGHTNESS_JUMP,
 ) {
     private data class BufferedFrame(
         val timestampMs: Long,
@@ -44,6 +46,7 @@ class VisualVad(
     private var consecutiveActive = 0
     private var activeBurstPeak = 0f
     private var consecutiveBelow = 0
+    private var warmupRemaining = warmupFrames.coerceAtLeast(0)
     private var capturing = false
     private var manualMode = false
 
@@ -57,6 +60,7 @@ class VisualVad(
         consecutiveActive = 0
         activeBurstPeak = 0f
         consecutiveBelow = 0
+        warmupRemaining = warmupFrames.coerceAtLeast(0)
         capturing = false
         manualMode = false
     }
@@ -72,6 +76,7 @@ class VisualVad(
         consecutiveActive = 0
         activeBurstPeak = 0f
         consecutiveBelow = 0
+        warmupRemaining = 0
     }
 
     fun stopManualCapture(): VadEvent {
@@ -95,6 +100,14 @@ class VisualVad(
         if (!capturing) {
             preRoll.addLast(frame)
             while (preRoll.size > preRollFrames) preRoll.removeFirst()
+
+            if (warmupRemaining > 0) {
+                warmupRemaining--
+                consecutiveAbove = 0
+                consecutiveActive = 0
+                activeBurstPeak = 0f
+                return VadEvent.Idle
+            }
 
             if (!autoTriggerEnabled) {
                 consecutiveAbove = 0
@@ -159,9 +172,12 @@ class VisualVad(
             consecutiveAbove = 0
             consecutiveActive = 0
             activeBurstPeak = 0f
+            warmupRemaining = warmupFrames.coerceAtLeast(0)
             return VadEvent.Idle
         }
-        return finishCapture()
+        val event = finishCapture()
+        warmupRemaining = warmupFrames.coerceAtLeast(0)
+        return event
     }
 
     private fun finishCapture(): VadEvent {
@@ -192,10 +208,15 @@ class VisualVad(
         if (!wasManual && peakEnergy < minClipPeakEnergy) {
             return VadEvent.Idle
         }
+        if (!wasManual && maxClipBrightnessJump > 0f && computeBrightnessSpan(frames) > maxClipBrightnessJump) {
+            return VadEvent.Idle
+        }
 
-        val outCount = if (targetPadFrames > 0 && frames.size < targetPadFrames) targetPadFrames else frames.size
+        val outCount = if (targetPadFrames > 0) targetPadFrames else frames.size
         val crops = ArrayList<ByteArray>(outCount)
         val arts = ArrayList<FloatArray>(outCount)
+        var outStartMs = frames.first().timestampMs
+        var outEndMs = frames.last().timestampMs
         if (targetPadFrames > 0 && frames.size < targetPadFrames) {
             val need = targetPadFrames - frames.size
             val desiredPeak = (0.50f * (targetPadFrames - 1)).roundToInt()
@@ -215,6 +236,17 @@ class VisualVad(
                 crops.add(last.crop96)
                 arts.add(last.art128)
             }
+        } else if (targetPadFrames > 0 && frames.size > targetPadFrames) {
+            val desiredPeak = (0.50f * (targetPadFrames - 1)).roundToInt()
+            val start = (peakIndex - desiredPeak).coerceIn(0, frames.size - targetPadFrames)
+            val endExclusive = start + targetPadFrames
+            outStartMs = frames[start].timestampMs
+            outEndMs = frames[endExclusive - 1].timestampMs
+            for (i in start until endExclusive) {
+                val f = frames[i]
+                crops.add(f.crop96)
+                arts.add(f.art128)
+            }
         } else {
             for (f in frames) {
                 crops.add(f.crop96)
@@ -224,13 +256,28 @@ class VisualVad(
 
         val clip = CapturedClip(
             clipId = "clip-${UUID.randomUUID().toString().take(8)}",
-            startMs = frames.first().timestampMs,
-            endMs = frames.last().timestampMs,
+            startMs = outStartMs,
+            endMs = outEndMs,
             mouthCrops96 = crops,
             articulatorySeq = arts,
             peakMotionEnergy = peakEnergy,
         )
         return VadEvent.ClipReady(clip)
+    }
+
+    private fun computeBrightnessSpan(frames: List<BufferedFrame>): Float {
+        var minMean = Float.POSITIVE_INFINITY
+        var maxMean = Float.NEGATIVE_INFINITY
+        for (frame in frames) {
+            val crop = frame.crop96
+            if (crop.isEmpty()) continue
+            var sum = 0L
+            for (b in crop) sum += (b.toInt() and 0xFF)
+            val mean = sum.toFloat() / crop.size
+            if (mean < minMean) minMean = mean
+            if (mean > maxMean) maxMean = mean
+        }
+        return if (minMean <= maxMean) maxMean - minMean else 0f
     }
 
     companion object {
@@ -244,5 +291,7 @@ class VisualVad(
         const val DEFAULT_MAX_CLIP_FRAMES = 45
         const val DEFAULT_TARGET_PAD_FRAMES = 34
         const val DEFAULT_MIN_CLIP_PEAK_ENERGY = 0.125f
+        const val DEFAULT_WARMUP_FRAMES = 15
+        const val DEFAULT_MAX_CLIP_BRIGHTNESS_JUMP = 30f
     }
 }

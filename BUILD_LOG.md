@@ -1,3 +1,23 @@
+# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 13:25 IST)
+
+### Branch `fix/live-word-mode-vvad-oov` (Venue Live Tuning & Stabilization — Installed on RMX3392)
+- **What changed (zero gaze, UI, `:core-contracts`, or locked-rule changes):**
+  - `VisualVad.kt`: hysteresis burst trigger (`startThreshold = 0.110`, `endThreshold = 0.055`, 3 consecutive active frames with burst peak `>= 0.20`), `preRollFrames = 12`, `minClipPeakEnergy = 0.125`, `warmupFrames = 15` (~0.5 s) after startup/`reset()`/`onFaceLost()`, exact peak-centred `34`-frame window (pad `<34f` AND crop `>34f`), and within-clip brightness-jump quiet discard (`maxClipBrightnessJump = 30f` vs max `17.1` across all 321 real Train+Test clips).
+  - `ModeFrameRouter.kt` / `LazarusViewModel.kt` / `MainActivity.kt`: disable V-VAD auto-trigger while `|headYawDeg| > 18°`, and return quietly from `CAPTURING_WORD → LISTENING_LIPS` via `onVadCaptureDiscarded` when an auto capture is discarded.
+  - `OovRejectionGate.kt`: working venue thresholds `tauSimHybrid = 0.825` (`tauSimEngineA = 0.785`, `tauMinMargin = 0.0005`, `minMotionEnergy = 0.125`).
+  - `WordVsrEngineImpl.kt` / `PersonalClassifier.kt`: pre-gate `LAZARUS_VSR` diagnostic log on every `predict()` emitting frames, peak, meanGray, decision, maxSim, margin, latency, after-LM `top3`, and pre-LM visual `visTop3`.
+- **Verification:** `312/312` Gradle unit tests PASS (`app: 169`, `core-gaze: 46`, `core-lm: 10`, `core-usb: 1`, `core-vision: 27`, `core-vsr: 59`), `50/50` Python script tests PASS, `6/6` `demo_preflight.py --repo-only --apk` PASS (both `.task` and `.onnx` uncompressed).
+- **Phone state (`RMX3392` / `EILZRCFQLZIZ6H6P`):** Room DB backed up to `D:\projects\lazarus_db_backup_20261212_124038.db`; 60 poisoned `isSeed=0` confirmations cleaned; **280 Train clips** (+40 venue takes enrolled across 40 words, 0 skipped; 81 Test + 40 OOV clips intact = 401 clips on disk).
+- **Real measured post-enrolment numbers (280 seeds, no fabricated metrics):**
+  - **81 real Test clips (no LM):** Live `PAD+CROP34` simulation **Top-1 `43.2%` (`35/81`) / Top-3 `74.1%` (`60/81`)**, FR `7.4%` (`6/81`); full 34f Recorder `40.7%` / `72.8%`.
+  - **40 real OOV clips @ `tau=0.825`:** **`27.5%` (`11/40`) rejected** (`0/4` still/blink fires; spoken OOV rejected: `airplane`, `bicycle`, `camera`, `computer`, `guitar`, `umbrella`).
+  - **Venue Round 2 live tripod test (`13:17–13:22`, LM active):** **`24/24` (100%) gate pass**, **0** `food`/`family` noise fires during sentences, **0** still-face fires across **77.8 s** (`13:21:31–13:22:49`), median inference `~330 ms` (`223–485 ms`). Under strict sentence order: `16/24` Top-1 / `19/24` Top-3 (`20/24` Top-1 / `23/24` Top-3 if Round 2 S2 repeated `i feel pain`, matching LM `better` context). `tauSimHybrid = 0.825` is the highest value in `{0.855, 0.845, 0.835, 0.825}` that passes all live demo words (`0.835` rejects Top-1 `nurse 0.826` and `i 0.828`).
+- **What's next (before 14:30 IST):**
+  1. Rebase `ui/redesign-v2-on-fix` onto latest `fix/live-word-mode-vvad-oov` (preserving all `core-*` and `ModeFrameRouter`/`VisualVad` fixes), build with models, and verify on `RMX3392` when Vivek approves UI switch.
+  2. Optional: tap Undo once for the post-unmount `suction` confirmation (`13:22:53`), record 5 venue takes for `call` if desired (`you` got +5 → 15, `call` stayed at 10 and scored 2/2 Top-1 live), and run final Airplane Mode demo rehearsal + Emergency HI/KN check.
+
+---
+
 # Lazarus Build Log & 02:30 IST Wake-Up Briefing (Dec 12, 2026)
 
 ### Branch ui/option-a-glass (Option A Real Glass UI)

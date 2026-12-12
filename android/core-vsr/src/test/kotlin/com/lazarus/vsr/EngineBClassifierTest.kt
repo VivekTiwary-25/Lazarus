@@ -330,8 +330,8 @@ class EngineBClassifierTest {
         assertEquals(8, t.minFrames)
         assertEquals(0.125f, t.minMotionEnergy, 0f)
         assertEquals(0.993f, t.tauSimEngineB, 0f)
-        assertEquals(0.821f, t.tauSimEngineA, 0f)
-        assertEquals(0.855f, t.tauSimHybrid, 0f)
+        assertEquals(0.785f, t.tauSimEngineA, 0f)
+        assertEquals(0.825f, t.tauSimHybrid, 0f)
         assertEquals(0.0005f, t.tauMinMargin, 0f)
         assertEquals(0.08f, t.tauTop3SoftmaxMass, 0f)
         assertEquals(0.0002f, t.tauMinMarginEngineB, 0f)
@@ -378,10 +378,10 @@ class EngineBClassifierTest {
         assertEquals("FLAT_MARGIN", gate.evaluate(8, 1f, rules, listOf(0.995f, 0.995f, 0.995f)))
         assertNull(gate.evaluate(8, 0.125f, rules, listOf(0.993f)))
         assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, rules, listOf(0.98f)))
-        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.821f)))
-        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.855f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, pretrained, listOf(0.81f)))
-        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, hybrid, listOf(0.84f)))
+        assertNull(gate.evaluate(8, 1f, pretrained, listOf(0.785f)))
+        assertNull(gate.evaluate(8, 1f, hybrid, listOf(0.825f)))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, pretrained, listOf(0.78f)))
+        assertEquals("LOW_SIMILARITY", gate.evaluate(8, 1f, hybrid, listOf(0.82f)))
     }
 
     @Test
