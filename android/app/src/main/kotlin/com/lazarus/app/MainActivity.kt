@@ -242,6 +242,9 @@ private fun LazarusRoot(
                 Log.i(TAG, "V-VAD speech started")
                 runtime.controller.onEvent(LazarusEvent.VadSpeechStarted)
             },
+            onVadCaptureDiscarded = {
+                runtime.controller.onVadCaptureDiscarded()
+            },
             onClipReady = { clip ->
                 if (launchOptions.dumpCrops) {
                     val midCrop = clip.mouthCrops96[clip.mouthCrops96.size / 2]

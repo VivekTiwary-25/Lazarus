@@ -10,6 +10,7 @@ import com.lazarus.lm.IcuNgramLm
 import com.lazarus.lm.NextWordLm
 import com.lazarus.lm.NgramTransitionCount
 import com.lazarus.vsr.db.LazarusDatabase
+import java.util.Locale
 
 class WordVsrEngineImpl(
     private val repository: PersonalizationRepository,
@@ -19,6 +20,7 @@ class WordVsrEngineImpl(
     private val classifier: PersonalClassifier = PersonalClassifier(dtwMatcher),
     private val oovGate: OovRejectionGate = OovRejectionGate(),
     private val defaultUserId: String = "vivek",
+    private val logSink: (tag: String, message: String) -> Unit = DEFAULT_LOG_SINK,
 ) : WordVsrEngine {
     @Volatile
     private var mode: VsrEngineMode = VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY
@@ -91,8 +93,19 @@ class WordVsrEngineImpl(
     override suspend fun predict(clip: CapturedClip, prevWords: List<String>): VsrPredictionResult {
         val startedAtNs = System.nanoTime()
         val thresholds = oovGate.thresholds
+        val meanGray = computeMidCropMeanGray(clip.mouthCrops96)
         if (clip.articulatorySeq.isEmpty() || clip.mouthCrops96.size < thresholds.minFrames) {
-            return VsrPredictionResult.NotSure("TOO_SHORT", 0f, elapsedMs(startedAtNs))
+            val latencyMs = elapsedMs(startedAtNs)
+            emitPredictLog(
+                clip = clip,
+                mode = mode,
+                meanGray = meanGray,
+                ranking = null,
+                thresholds = thresholds,
+                rejection = "TOO_SHORT",
+                latencyMs = latencyMs,
+            )
+            return VsrPredictionResult.NotSure("TOO_SHORT", 0f, latencyMs)
         }
 
         val currentMode = mode
@@ -110,6 +123,15 @@ class WordVsrEngineImpl(
             ranking.sortedRawVisualSims,
         )
         val latencyMs = elapsedMs(startedAtNs)
+        emitPredictLog(
+            clip = clip,
+            mode = currentMode,
+            meanGray = meanGray,
+            ranking = ranking,
+            thresholds = thresholds,
+            rejection = rejection,
+            latencyMs = latencyMs,
+        )
         if (rejection != null) {
             return VsrPredictionResult.NotSure(rejection, ranking.maxRawVisualSimilarity, latencyMs)
         }
@@ -162,7 +184,76 @@ class WordVsrEngineImpl(
 
     private fun elapsedMs(startedAtNs: Long): Long = (System.nanoTime() - startedAtNs) / 1_000_000L
 
+    private fun computeMidCropMeanGray(crops: List<ByteArray>): Float {
+        if (crops.isEmpty()) return 0f
+        val mid = crops[crops.size / 2]
+        if (mid.isEmpty()) return 0f
+        var sum = 0L
+        for (b in mid) sum += (b.toInt() and 0xFF)
+        return sum.toFloat() / mid.size
+    }
+
+    private fun emitPredictLog(
+        clip: CapturedClip,
+        mode: VsrEngineMode,
+        meanGray: Float,
+        ranking: ScoredWordRanking?,
+        thresholds: OovThresholds,
+        rejection: String?,
+        latencyMs: Long,
+    ) {
+        val tauSim = when (mode) {
+            VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY -> thresholds.tauSimEngineB
+            VsrEngineMode.PRETRAINED_ONLY -> thresholds.tauSimEngineA
+            VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY -> thresholds.tauSimHybrid
+        }
+        val tauMargin = if (mode == VsrEngineMode.RULES_SAFE_ARTICULATORY_ONLY) {
+            minOf(thresholds.tauMinMargin, thresholds.tauMinMarginEngineB)
+        } else {
+            thresholds.tauMinMargin
+        }
+        val sims = ranking?.sortedRawVisualSims.orEmpty()
+        val maxSim = sims.getOrNull(0) ?: 0f
+        val margin = if (sims.size >= 2) sims[0] - sims[1] else 0f
+        val top3Text = ranking?.candidates?.take(3)?.joinToString(", ") { c ->
+            val a = ranking.rawScoresA[c.wordId]
+            val b = ranking.rawScoresB[c.wordId]
+            val aStr = if (a != null) String.format(Locale.US, "%.3f", a) else "-"
+            val bStr = if (b != null) String.format(Locale.US, "%.3f", b) else "-"
+            String.format(Locale.US, "%s(H=%.3f,A=%s,B=%s,s=%.2f)", c.wordId, c.visualSimilarity, aStr, bStr, c.score)
+        } ?: ""
+        val decision = if (rejection == null) "ACCEPT" else "REJECT:$rejection"
+        val line = String.format(
+            Locale.US,
+            "predict clip=%s frames=%d peak=%.3f meanGray=%.1f mode=%s decision=%s maxSim=%.4f margin=%.4f tauSim=%.3f tauMargin=%.4f minMotion=%.3f latencyMs=%d top3=[%s]",
+            clip.clipId,
+            clip.mouthCrops96.size,
+            clip.peakMotionEnergy,
+            meanGray,
+            mode.name,
+            decision,
+            maxSim,
+            margin,
+            tauSim,
+            tauMargin,
+            thresholds.minMotionEnergy,
+            latencyMs,
+            top3Text,
+        )
+        logSink(LOG_TAG, line)
+    }
+
     companion object {
+        const val LOG_TAG = "LAZARUS_VSR"
+
+        val DEFAULT_LOG_SINK: (String, String) -> Unit = { tag, msg ->
+            try {
+                android.util.Log.i(tag, msg)
+            } catch (_: RuntimeException) {
+                // Host-JVM unit tests: android.util.Log is not mocked.
+            }
+        }
+
         fun createAndroid(context: Context, userId: String = "vivek"): WordVsrEngineImpl =
             WordVsrEngineImpl(
                 repository = RoomPersonalizationRepository(LazarusDatabase.build(context)),

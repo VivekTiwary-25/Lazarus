@@ -12,6 +12,7 @@ class ModeFrameRouter(
     private val onWordTelemetry: (FrameTelemetry) -> Unit = {},
     private val onEmergencyTelemetry: (FrameTelemetry) -> Unit = {},
     private val onVadSpeechStarted: () -> Unit = {},
+    private val onVadCaptureDiscarded: () -> Unit = {},
     private val onClipReady: (CapturedClip) -> Unit = {},
     private val onVadStatus: (String, isCapturing: Boolean) -> Unit = { _, _ -> },
 ) {
@@ -24,6 +25,7 @@ class ModeFrameRouter(
 
     private val lock = Any()
     private var mode = LazarusMode.WORD_MODE
+    private var vadActive = false
     private var recorderCapturing = false
     private val recorderBuffer = ArrayList<RecorderFrameItem>(MAX_RECORDER_FRAMES)
 
@@ -31,6 +33,7 @@ class ModeFrameRouter(
     fun setMode(mode: LazarusMode) = synchronized(lock) {
         if (this.mode == LazarusMode.WORD_MODE && mode != LazarusMode.WORD_MODE) {
             visualVad.reset()
+            vadActive = false
         }
         this.mode = mode
     }
@@ -42,6 +45,10 @@ class ModeFrameRouter(
                 onWordTelemetry(frame)
                 if (!lipVadEnabled) {
                     visualVad.reset()
+                    if (vadActive) {
+                        vadActive = false
+                        onVadCaptureDiscarded()
+                    }
                     onVadStatus("Ready", false)
                 } else {
                     val crop = frame.mouthCrop96Gray
@@ -108,6 +115,7 @@ class ModeFrameRouter(
     fun manualHoldStart() = synchronized(lock) {
         if (mode != LazarusMode.WORD_MODE) return@synchronized
         visualVad.startManualCapture()
+        vadActive = true
         onVadSpeechStarted()
         onVadStatus("Capturing…", true)
     }
@@ -120,17 +128,34 @@ class ModeFrameRouter(
 
     private fun handleVadEvent(event: VisualVad.VadEvent) {
         when (event) {
-            VisualVad.VadEvent.Idle -> onVadStatus("Ready", false)
+            VisualVad.VadEvent.Idle -> {
+                if (vadActive) {
+                    vadActive = false
+                    onVadCaptureDiscarded()
+                }
+                onVadStatus("Ready", false)
+            }
             is VisualVad.VadEvent.SpeechStarted -> {
+                vadActive = true
                 onVadSpeechStarted()
                 onVadStatus("Capturing…", true)
             }
-            is VisualVad.VadEvent.Capturing -> onVadStatus("${event.frameCount}f", true)
+            is VisualVad.VadEvent.Capturing -> {
+                vadActive = true
+                onVadStatus("${event.frameCount}f", true)
+            }
             is VisualVad.VadEvent.ClipReady -> {
+                vadActive = false
                 onClipReady(event.clip)
                 onVadStatus("Captured!", false)
             }
-            is VisualVad.VadEvent.DiscardedTooShort -> onVadStatus("Too short (${event.frameCount}f)", false)
+            is VisualVad.VadEvent.DiscardedTooShort -> {
+                if (vadActive) {
+                    vadActive = false
+                    onVadCaptureDiscarded()
+                }
+                onVadStatus("Too short (${event.frameCount}f)", false)
+            }
         }
     }
 

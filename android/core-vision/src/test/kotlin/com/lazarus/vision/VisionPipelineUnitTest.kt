@@ -112,6 +112,7 @@ class VisionPipelineUnitTest {
             endSilenceFrames = 4,
             minClipFrames = 8,
             maxClipFrames = 45,
+            targetPadFrames = 0,
         )
         val dummyCrop = ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE)
         val dummyArt = FloatArray(VsrDimensions.ARTICULATORY_DIM)
@@ -199,7 +200,7 @@ class VisionPipelineUnitTest {
 
     @Test
     fun manualCaptureWorksWithAutoTriggerDisabled() {
-        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, endSilenceFrames = 1, minClipFrames = 3)
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, endSilenceFrames = 1, minClipFrames = 3, targetPadFrames = 0)
         assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 1, 0.8f, auto = false))
         assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 2, 0.7f, auto = false))
         assertFalse(vad.isCapturing)
@@ -214,7 +215,7 @@ class VisionPipelineUnitTest {
 
     @Test
     fun faceLossFinalizesCaptureAndResetAbortsWithoutLeakingFrames() {
-        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, minClipFrames = 2)
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, minClipFrames = 2, targetPadFrames = 0)
         assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 1, 0.2f))
         feedFrame(vad, 2, 0.3f)
         // Face loss finalizes a long-enough capture; it does not discard it.
@@ -235,7 +236,7 @@ class VisionPipelineUnitTest {
 
     @Test
     fun maxFrameCapFinalizesContinuousSpeech() {
-        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3, maxClipFrames = 4)
+        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 2, minClipFrames = 3, maxClipFrames = 4, targetPadFrames = 0)
         assertEquals(VisualVad.VadEvent.Idle, feedFrame(vad, 1, 0.1f))
         assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 2, 0.2f))
         assertTrue(feedFrame(vad, 3, 0.3f) is VisualVad.VadEvent.Capturing)

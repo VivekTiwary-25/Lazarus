@@ -291,6 +291,13 @@ class LazarusStateController(
         if (state.notSureReason != null) mutate { it.copy(notSureReason = null) }
     }
 
+    /** Returns quietly to LISTENING_LIPS when an active V-VAD capture is discarded without a clip. */
+    fun onVadCaptureDiscarded(): Unit = synchronized(lock) {
+        if (state.fsmState == LazarusFsmState.CAPTURING_WORD && state.mode == LazarusMode.WORD_MODE) {
+            mutate { it.copy(fsmState = LazarusFsmState.LISTENING_LIPS) }
+        }
+    }
+
     private fun startCalibration() {
         gazeSelector.startCalibration()
         resetGazeTelemetry()

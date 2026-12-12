@@ -13,6 +13,7 @@ import com.lazarus.contracts.LearningMeterStats
 import com.lazarus.contracts.VsrEngineMode
 import com.lazarus.contracts.VsrPredictionResult
 import com.lazarus.contracts.WordVsrEngine
+import com.lazarus.vision.VisualVad
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -40,6 +41,7 @@ class RuntimeAndRouterStressTest {
         val expectedEmergencyFrames = mutableListOf<Long>()
         val clips = mutableListOf<CapturedClip>()
         val router = ModeFrameRouter(
+            visualVad = VisualVad(targetPadFrames = 0),
             onWordTelemetry = {
                 assertEquals(LazarusMode.WORD_MODE, mode)
                 wordFrames += it.timestampMs
@@ -102,6 +104,7 @@ class RuntimeAndRouterStressTest {
         val statuses = mutableListOf<Pair<String, Boolean>>()
         val telemetry = mutableListOf<Long>()
         val router = ModeFrameRouter(
+            visualVad = VisualVad(targetPadFrames = 0),
             onWordTelemetry = { telemetry += it.timestampMs },
             onVadSpeechStarted = { speechStarts++ },
             onClipReady = { clips += it },

@@ -49,6 +49,27 @@ class ModeFrameRouterTest {
     }
 
     @Test
+    fun subThresholdAutoCaptureCallsDiscardCallbackAndEmitsNoClip() {
+        var speechStarts = 0
+        var discards = 0
+        var clips = 0
+        val router = ModeFrameRouter(
+            visualVad = VisualVad(),
+            onVadSpeechStarted = { speechStarts++ },
+            onVadCaptureDiscarded = { discards++ },
+            onClipReady = { clips++ },
+        )
+
+        var ts = 1L
+        repeat(4) { router.onFrame(syntheticFrame(ts++, energy = 0.115f), lipVadEnabled = true) }
+        repeat(7) { router.onFrame(syntheticFrame(ts++, energy = 0.02f), lipVadEnabled = true) }
+
+        assertEquals(1, speechStarts)
+        assertEquals(1, discards)
+        assertEquals(0, clips)
+    }
+
+    @Test
     fun recorderCaptureIsCappedAtSixtyFrames() {
         val router = ModeFrameRouter()
         router.setMode(LazarusMode.RECORDER_MODE)

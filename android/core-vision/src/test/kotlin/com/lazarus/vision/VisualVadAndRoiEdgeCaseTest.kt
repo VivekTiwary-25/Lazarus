@@ -26,6 +26,7 @@ class VisualVadAndRoiEdgeCaseTest {
             endSilenceFrames = 7,
             minClipFrames = 12,
             maxClipFrames = 45,
+            targetPadFrames = 0,
         )
         repeat(5) { assertEquals(VisualVad.VadEvent.Idle, feed(vad, it, 0.01f)) }
 
@@ -59,6 +60,64 @@ class VisualVadAndRoiEdgeCaseTest {
         }
         assertFalse(events.any { it is VisualVad.VadEvent.ClipReady })
         assertFalse(events.any { it is VisualVad.VadEvent.SpeechStarted })
+        assertFalse(vad.isCapturing)
+    }
+
+    @Test
+    fun stillFaceBlinkAndTrainJitterNeverFireDefaultVad() {
+        val vad = VisualVad()
+        // Real neutral_still/blink_only energies peak <= 0.031; train jitter up to 0.105 never sustains >= 0.110 or burst >= 0.20.
+        val quietStream = List(40) { i -> if (i % 7 == 0) 0.031f else 0.015f } +
+            List(40) { i -> if (i in 10..15) 0.105f else 0.02f }
+        val events = quietStream.mapIndexed { idx, e -> feed(vad, idx, e) }
+        assertFalse(events.any { it is VisualVad.VadEvent.SpeechStarted })
+        assertFalse(events.any { it is VisualVad.VadEvent.ClipReady })
+    }
+
+    @Test
+    fun hysteresisBurstTriggersAndPeakCentersShortClipTo34Frames() {
+        val vad = VisualVad()
+        // 12 quiet pre-roll frames, then a plosive burst (0.06, 0.45, 0.07) -> 3 active >= 0.055 with peak >= 0.20!
+        for (i in 0 until 12) assertEquals(VisualVad.VadEvent.Idle, feed(vad, i, 0.01f))
+        assertEquals(VisualVad.VadEvent.Idle, feed(vad, 12, 0.06f))
+        assertEquals(VisualVad.VadEvent.Idle, feed(vad, 13, 0.45f))
+        val started = feed(vad, 14, 0.07f)
+        assertTrue("Expected burst SpeechStarted, got $started", started is VisualVad.VadEvent.SpeechStarted)
+
+        var clipReady: VisualVad.VadEvent.ClipReady? = null
+        for (i in 15 until 30) {
+            val ev = feed(vad, i, 0.01f)
+            if (ev is VisualVad.VadEvent.ClipReady) {
+                clipReady = ev
+                break
+            }
+        }
+        assertTrue("Expected padded ClipReady", clipReady != null)
+        val clip = clipReady!!.clip
+        assertEquals(34, clip.mouthCrops96.size)
+        assertEquals(34, clip.articulatorySeq.size)
+        assertEquals(0.45f, clip.peakMotionEnergy, 1e-6f)
+        // Peak frame (id=13) should be centered near index 17 of the 34-frame window!
+        val peakIdxInPadded = clip.mouthCrops96.indexOfFirst { it[0].toInt() == 13 }
+        assertEquals(17, peakIdxInPadded)
+    }
+
+    @Test
+    fun subThresholdPeakAutoCaptureIsDiscardedQuietly() {
+        // Explicit startThreshold=0.05 so it triggers, but minClipPeakEnergy=0.125 discards weak auto capture quietly.
+        val vad = VisualVad(
+            startThreshold = 0.05f,
+            endThreshold = 0.03f,
+            preRollFrames = 4,
+            startTriggerFrames = 3,
+            endSilenceFrames = 4,
+            minClipFrames = 8,
+            minClipPeakEnergy = 0.125f,
+        )
+        val energies = List(4) { 0.01f } + List(5) { 0.09f } + List(5) { 0.01f }
+        val events = energies.mapIndexed { i, e -> feed(vad, i, e) }
+        assertTrue(events.any { it is VisualVad.VadEvent.SpeechStarted })
+        assertFalse(events.any { it is VisualVad.VadEvent.ClipReady })
         assertFalse(vad.isCapturing)
     }
 

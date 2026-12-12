@@ -18,6 +18,8 @@ data class ScoredWordRanking(
     val candidates: List<WordCandidate>,
     val maxRawVisualSimilarity: Float,
     val sortedRawVisualSims: List<Float>,
+    val rawScoresA: Map<String, Float> = emptyMap(),
+    val rawScoresB: Map<String, Float> = emptyMap(),
 )
 
 class PersonalClassifier(
@@ -146,7 +148,13 @@ class PersonalClassifier(
             )
         }.sortedWith(compareByDescending<WordCandidate> { it.score }.thenBy { it.wordId })
         val sortedRaw = rawVisual.values.sortedDescending()
-        return ScoredWordRanking(candidates, sortedRaw.first(), sortedRaw)
+        return ScoredWordRanking(
+            candidates = candidates,
+            maxRawVisualSimilarity = sortedRaw.first(),
+            sortedRawVisualSims = sortedRaw,
+            rawScoresA = scoresA,
+            rawScoresB = scoresB,
+        )
     }
 
     private fun insert(exemplar: StoredExemplar) {

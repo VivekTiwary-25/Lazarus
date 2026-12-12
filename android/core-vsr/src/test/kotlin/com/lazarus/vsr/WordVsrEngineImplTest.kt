@@ -106,6 +106,32 @@ class WordVsrEngineImplTest {
         assertEquals("LOW_SIMILARITY", oov.reason)
     }
 
+    @Test
+    fun emitsPreGateLazarusVsrDiagnosticLogForAcceptAndReject() = runTest {
+        val logs = mutableListOf<Pair<String, String>>()
+        val engine = WordVsrEngineImpl(
+            repository = InMemoryPersonalizationRepository(),
+            visualEncoder = MarkerEncoder(),
+            defaultUserId = "vivek",
+            logSink = { tag, msg -> logs += tag to msg },
+        )
+        engine.initialize(VsrEngineMode.HYBRID_PRETRAINED_PLUS_ARTICULATORY, WORDS)
+        WORDS.forEachIndexed { index, word -> engine.enrollSeedClip("vivek", word, clip(index)) }
+
+        engine.predict(clip(0), emptyList())
+        engine.predict(clip(7), emptyList())
+        engine.predict(clip(0, frameCount = 4), emptyList())
+
+        assertEquals(3, logs.size)
+        assertTrue(logs.all { it.first == WordVsrEngineImpl.LOG_TAG })
+        assertTrue(logs[0].second.contains("decision=ACCEPT"))
+        assertTrue(logs[0].second.contains("top3=[water("))
+        assertTrue(logs[0].second.contains("tauSim=0.855"))
+        assertTrue(logs[1].second.contains("decision=REJECT:LOW_SIMILARITY"))
+        assertTrue(logs[1].second.contains("top3=["))
+        assertTrue(logs[2].second.contains("decision=REJECT:TOO_SHORT"))
+    }
+
     private fun newEngine(encoder: VisualEmbeddingExtractor) = WordVsrEngineImpl(
         repository = InMemoryPersonalizationRepository(),
         visualEncoder = encoder,

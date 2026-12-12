@@ -2,10 +2,11 @@ package com.lazarus.vision
 
 import com.lazarus.contracts.CapturedClip
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
- * Visual Voice Activity Detection (V-VAD) with a 5-frame circular pre-roll buffer
- * so initial silent bilabials (p/b/m) are never clipped (Doc 01 §5, Agent A §3).
+ * Visual Voice Activity Detection (V-VAD) with a circular pre-roll buffer, hysteresis burst
+ * trigger, and peak-centred padding to align live clips with the 34-frame Recorder window.
  *
  * Also supports explicit manual capture ([startManualCapture] / [stopManualCapture])
  * for the Data Recorder screen and "Hold to Mouth" fallback button.
@@ -18,6 +19,9 @@ class VisualVad(
     val endSilenceFrames: Int = DEFAULT_END_SILENCE_FRAMES,
     val minClipFrames: Int = DEFAULT_MIN_CLIP_FRAMES,
     val maxClipFrames: Int = DEFAULT_MAX_CLIP_FRAMES,
+    val burstPeakThreshold: Float = DEFAULT_BURST_PEAK_THRESHOLD,
+    val targetPadFrames: Int = DEFAULT_TARGET_PAD_FRAMES,
+    val minClipPeakEnergy: Float = DEFAULT_MIN_CLIP_PEAK_ENERGY,
 ) {
     private data class BufferedFrame(
         val timestampMs: Long,
@@ -37,6 +41,8 @@ class VisualVad(
     private val preRoll = ArrayDeque<BufferedFrame>(preRollFrames + 1)
     private val activeFrames = ArrayList<BufferedFrame>(maxClipFrames)
     private var consecutiveAbove = 0
+    private var consecutiveActive = 0
+    private var activeBurstPeak = 0f
     private var consecutiveBelow = 0
     private var capturing = false
     private var manualMode = false
@@ -48,6 +54,8 @@ class VisualVad(
         preRoll.clear()
         activeFrames.clear()
         consecutiveAbove = 0
+        consecutiveActive = 0
+        activeBurstPeak = 0f
         consecutiveBelow = 0
         capturing = false
         manualMode = false
@@ -61,6 +69,8 @@ class VisualVad(
         capturing = true
         manualMode = true
         consecutiveAbove = 0
+        consecutiveActive = 0
+        activeBurstPeak = 0f
         consecutiveBelow = 0
     }
 
@@ -88,22 +98,36 @@ class VisualVad(
 
             if (!autoTriggerEnabled) {
                 consecutiveAbove = 0
+                consecutiveActive = 0
+                activeBurstPeak = 0f
                 return VadEvent.Idle
             }
 
             if (lipMotionEnergy >= startThreshold) {
                 consecutiveAbove++
-                if (consecutiveAbove >= startTriggerFrames) {
-                    capturing = true
-                    manualMode = false
-                    consecutiveAbove = 0
-                    consecutiveBelow = 0
-                    activeFrames.clear()
-                    activeFrames.addAll(preRoll)
-                    return VadEvent.SpeechStarted(manual = false)
-                }
             } else {
                 consecutiveAbove = 0
+            }
+            if (lipMotionEnergy >= endThreshold) {
+                consecutiveActive++
+                if (lipMotionEnergy > activeBurstPeak) activeBurstPeak = lipMotionEnergy
+            } else {
+                consecutiveActive = 0
+                activeBurstPeak = 0f
+            }
+
+            val sustainedTrigger = consecutiveAbove >= startTriggerFrames
+            val burstTrigger = consecutiveActive >= startTriggerFrames && activeBurstPeak >= burstPeakThreshold
+            if (sustainedTrigger || burstTrigger) {
+                capturing = true
+                manualMode = false
+                consecutiveAbove = 0
+                consecutiveActive = 0
+                activeBurstPeak = 0f
+                consecutiveBelow = 0
+                activeFrames.clear()
+                activeFrames.addAll(preRoll)
+                return VadEvent.SpeechStarted(manual = false)
             }
             return VadEvent.Idle
         }
@@ -133,16 +157,21 @@ class VisualVad(
         if (!capturing) {
             preRoll.clear()
             consecutiveAbove = 0
+            consecutiveActive = 0
+            activeBurstPeak = 0f
             return VadEvent.Idle
         }
         return finishCapture()
     }
 
     private fun finishCapture(): VadEvent {
+        val wasManual = manualMode
         val frames = activeFrames.toList()
         capturing = false
         manualMode = false
         consecutiveAbove = 0
+        consecutiveActive = 0
+        activeBurstPeak = 0f
         consecutiveBelow = 0
         activeFrames.clear()
         preRoll.clear()
@@ -152,12 +181,45 @@ class VisualVad(
         }
 
         var peakEnergy = 0f
-        val crops = ArrayList<ByteArray>(frames.size)
-        val arts = ArrayList<FloatArray>(frames.size)
-        for (f in frames) {
-            if (f.energy > peakEnergy) peakEnergy = f.energy
-            crops.add(f.crop96)
-            arts.add(f.art128)
+        var peakIndex = 0
+        for (i in frames.indices) {
+            val energy = frames[i].energy
+            if (energy > peakEnergy) {
+                peakEnergy = energy
+                peakIndex = i
+            }
+        }
+        if (!wasManual && peakEnergy < minClipPeakEnergy) {
+            return VadEvent.Idle
+        }
+
+        val outCount = if (targetPadFrames > 0 && frames.size < targetPadFrames) targetPadFrames else frames.size
+        val crops = ArrayList<ByteArray>(outCount)
+        val arts = ArrayList<FloatArray>(outCount)
+        if (targetPadFrames > 0 && frames.size < targetPadFrames) {
+            val need = targetPadFrames - frames.size
+            val desiredPeak = (0.50f * (targetPadFrames - 1)).roundToInt()
+            val prePad = (desiredPeak - peakIndex).coerceIn(0, need)
+            val postPad = need - prePad
+            val first = frames.first()
+            val last = frames.last()
+            repeat(prePad) {
+                crops.add(first.crop96)
+                arts.add(first.art128)
+            }
+            for (f in frames) {
+                crops.add(f.crop96)
+                arts.add(f.art128)
+            }
+            repeat(postPad) {
+                crops.add(last.crop96)
+                arts.add(last.art128)
+            }
+        } else {
+            for (f in frames) {
+                crops.add(f.crop96)
+                arts.add(f.art128)
+            }
         }
 
         val clip = CapturedClip(
@@ -172,12 +234,15 @@ class VisualVad(
     }
 
     companion object {
-        const val DEFAULT_START_THRESHOLD = 0.085f
-        const val DEFAULT_END_THRESHOLD = 0.045f
-        const val DEFAULT_PRE_ROLL_FRAMES = 5
+        const val DEFAULT_START_THRESHOLD = 0.110f
+        const val DEFAULT_END_THRESHOLD = 0.055f
+        const val DEFAULT_BURST_PEAK_THRESHOLD = 0.20f
+        const val DEFAULT_PRE_ROLL_FRAMES = 12
         const val DEFAULT_START_TRIGGER_FRAMES = 3
         const val DEFAULT_END_SILENCE_FRAMES = 7
         const val DEFAULT_MIN_CLIP_FRAMES = 10
         const val DEFAULT_MAX_CLIP_FRAMES = 45
+        const val DEFAULT_TARGET_PAD_FRAMES = 34
+        const val DEFAULT_MIN_CLIP_PEAK_ENERGY = 0.125f
     }
 }
