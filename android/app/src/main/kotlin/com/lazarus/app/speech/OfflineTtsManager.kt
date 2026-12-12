@@ -20,6 +20,10 @@ import java.nio.ByteOrder
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 data class OfflineTtsStatus(
     val initialized: Boolean = false,
@@ -205,6 +209,61 @@ class OfflineTtsManager(context: Context) {
         }
     }
 
+    /**
+     * Plays a brief, gentle offline tick sound (~55 ms, non-TTS) for non-speech feedback such as
+     * eyes-closed undo. Never alters [_status] speech state or interrupts [speakConfirmed].
+     */
+    fun playSoftTick() {
+        if (released) return
+        Thread(
+            {
+                runCatching {
+                    val sampleRate = SOFT_TICK_SAMPLE_RATE
+                    val pcm = softTickPcmBytes
+                    val minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                    )
+                    val track = AudioTrack.Builder()
+                        .setAudioAttributes(
+                            AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build(),
+                        )
+                        .setAudioFormat(
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(sampleRate)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                                .build(),
+                        )
+                        .setBufferSizeInBytes(maxOf(minBuf, pcm.size))
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .build()
+                    try {
+                        if (track.state == AudioTrack.STATE_INITIALIZED) {
+                            track.write(pcm, 0, pcm.size)
+                            track.play()
+                            Thread.sleep(SOFT_TICK_WAIT_MS)
+                        }
+                    } finally {
+                        runCatching {
+                            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                                track.stop()
+                            }
+                        }
+                        runCatching { track.release() }
+                    }
+                }.onFailure { t ->
+                    Log.w(TAG, "Soft tick playback failed", t)
+                }
+            },
+            "LAZARUS_UNDO_TICK",
+        ).apply { isDaemon = true }.start()
+    }
+
     fun stop() {
         runCatching { tts?.stop() }
         synchronized(audioLock) {
@@ -378,5 +437,24 @@ class OfflineTtsManager(context: Context) {
 
     private companion object {
         const val TAG = "LAZARUS_TTS"
+        const val SOFT_TICK_SAMPLE_RATE = 22_050
+        const val SOFT_TICK_DURATION_MS = 55
+        const val SOFT_TICK_WAIT_MS = 75L
+        const val SOFT_TICK_FREQ_HZ = 660.0
+        const val SOFT_TICK_AMPLITUDE = 7_200.0
+
+        val softTickPcmBytes: ByteArray by lazy {
+            val sampleCount = (SOFT_TICK_SAMPLE_RATE * SOFT_TICK_DURATION_MS) / 1000
+            val buf = ByteBuffer.allocate(sampleCount * 2).order(ByteOrder.LITTLE_ENDIAN)
+            val denom = (sampleCount - 1).coerceAtLeast(1).toDouble()
+            for (i in 0 until sampleCount) {
+                val env = 0.5 * (1.0 - cos(2.0 * PI * i / denom))
+                val wave = sin(2.0 * PI * SOFT_TICK_FREQ_HZ * i / SOFT_TICK_SAMPLE_RATE)
+                val sample = (SOFT_TICK_AMPLITUDE * env * wave).roundToInt()
+                    .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                buf.putShort(sample.toShort())
+            }
+            buf.array()
+        }
     }
 }

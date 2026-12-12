@@ -19,6 +19,7 @@ import com.lazarus.contracts.VsrEngineMode
 import com.lazarus.contracts.VsrPredictionResult
 import com.lazarus.contracts.WordCandidate
 import com.lazarus.contracts.WordVsrEngine
+import com.lazarus.gaze.EyesClosedUndoDetector
 import com.lazarus.gaze.GazeSelectorImpl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -74,6 +75,8 @@ class LazarusStateController(
     private val calibrationStore: CalibrationProfileStore? = null,
     private val gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
     private val autoCalibration: Boolean = true,
+    private val onUndoFeedbackTick: () -> Unit = {},
+    private val undoFeedbackDisplayMs: Long = UNDO_FEEDBACK_DISPLAY_MS,
 ) {
     private val lock = Any()
     private val pendingEngineOps = ArrayDeque<suspend () -> Unit>()
@@ -87,6 +90,12 @@ class LazarusStateController(
     private val _speakChipGazeProgress = MutableStateFlow(0f)
     /** Hands-free Speak chip dwell ring, `0f..1f`. Always `0f` when the sentence is empty. */
     val speakChipGazeProgress: StateFlow<Float> = _speakChipGazeProgress.asStateFlow()
+
+    private val _undoFeedbackMessage = MutableStateFlow<String?>(null)
+    /** Brief visual confirmation banner (e.g. "Removed 'water'") shown for ~2 s after eyes-closed undo. */
+    val undoFeedbackMessage: StateFlow<String?> = _undoFeedbackMessage.asStateFlow()
+
+    private val eyesClosedUndoDetector = EyesClosedUndoDetector()
 
     private val _lastPredictionLatencyMs = MutableStateFlow<Long?>(null)
     /**
@@ -109,6 +118,7 @@ class LazarusStateController(
     /** Embeddings of the prediction currently shown as Top-3 cards (needed for learning). */
     private var pendingPrediction: VsrPredictionResult.Candidates? = null
     private var notSureJob: Job? = null
+    private var undoFeedbackJob: Job? = null
     private var speakingJob: Job? = null
     /** Incremented whenever the FSM leaves INFERRING, so stale predictions are dropped. */
     private var inferenceGeneration = 0L
@@ -173,6 +183,7 @@ class LazarusStateController(
 
         if (!frame.faceDetected) {
             gazeSelector.onFaceLost()
+            eyesClosedUndoDetector.onFaceLost()
             resetGazeTelemetry()
             _speakChipGazeProgress.value = 0f
             if (state.fsmState == LazarusFsmState.GAZE_CONFIRMING) {
@@ -185,6 +196,20 @@ class LazarusStateController(
         if (gaze == null) {
             if (state.sentenceWords.isEmpty()) _speakChipGazeProgress.value = 0f
             return
+        }
+
+        val eyesClosedUndoEnabled = state.mode == LazarusMode.WORD_MODE &&
+            state.sentenceWords.isNotEmpty() &&
+            state.fsmState != LazarusFsmState.CALIBRATING &&
+            !state.isSpeaking
+        val undoHold = eyesClosedUndoDetector.update(gaze, enabled = eyesClosedUndoEnabled)
+        if (undoHold.triggered) {
+            val removedWord = state.sentenceWords.lastOrNull()
+            onEvent(LazarusEvent.UndoRequested)
+            if (removedWord != null) {
+                showUndoFeedback("Removed '$removedWord'")
+                onUndoFeedbackTick()
+            }
         }
 
         when (state.fsmState) {
@@ -323,6 +348,8 @@ class LazarusStateController(
 
     private fun startCalibration() {
         gazeSelector.startCalibration()
+        eyesClosedUndoDetector.reset()
+        cancelUndoFeedback()
         resetGazeTelemetry()
         dropCandidates()
         _speakChipGazeProgress.value = 0f
@@ -476,6 +503,25 @@ class LazarusStateController(
         notSureJob = null
     }
 
+    private fun showUndoFeedback(message: String) {
+        _undoFeedbackMessage.value = message
+        undoFeedbackJob?.cancel()
+        undoFeedbackJob = scope.launch {
+            delay(undoFeedbackDisplayMs)
+            synchronized(lock) {
+                if (_undoFeedbackMessage.value == message) {
+                    _undoFeedbackMessage.value = null
+                }
+            }
+        }
+    }
+
+    private fun cancelUndoFeedback() {
+        undoFeedbackJob?.cancel()
+        undoFeedbackJob = null
+        _undoFeedbackMessage.value = null
+    }
+
     // =================================================================== confirmation
 
     private fun confirmCard(index: Int) {
@@ -543,6 +589,8 @@ class LazarusStateController(
     /** Clears the built sentence (does not un-learn already confirmed words). */
     fun clearSentence(): Unit = synchronized(lock) {
         _speakChipGazeProgress.value = 0f
+        eyesClosedUndoDetector.reset()
+        cancelUndoFeedback()
         mutate { it.copy(sentenceWords = emptyList(), canUndo = false) }
     }
 
@@ -650,6 +698,8 @@ class LazarusStateController(
             }
         }
         _speakChipGazeProgress.value = 0f
+        eyesClosedUndoDetector.reset()
+        cancelUndoFeedback()
         mutate { it.copy(mode = mode) }
     }
 
@@ -670,6 +720,7 @@ class LazarusStateController(
 
     companion object {
         const val NOT_SURE_DISPLAY_MS = 1400L
+        const val UNDO_FEEDBACK_DISPLAY_MS = 2_000L
         const val SPEAKING_TIMEOUT_MS = 15_000L
     }
 }
@@ -704,6 +755,7 @@ class LazarusViewModel(
 
     val uiState: StateFlow<LazarusUiState> get() = controller.uiState
     val speakChipGazeProgress: StateFlow<Float> get() = controller.speakChipGazeProgress
+    val undoFeedbackMessage: StateFlow<String?> get() = controller.undoFeedbackMessage
     val lastPredictionLatencyMs: StateFlow<Long?> get() = controller.lastPredictionLatencyMs
     val isGazeCalibrated: StateFlow<Boolean> get() = controller.isGazeCalibrated
     val lastPredictionAnalytics: StateFlow<LastPredictionAnalytics> get() = controller.lastPredictionAnalytics

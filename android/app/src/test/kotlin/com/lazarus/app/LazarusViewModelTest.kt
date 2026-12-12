@@ -84,6 +84,7 @@ class LazarusViewModelTest {
     private lateinit var engine: FakeEngine
     private lateinit var spoken: MutableList<Spoken>
     private lateinit var controller: LazarusStateController
+    private var undoTicks = 0
     private var ts = 0L
 
     @Before
@@ -91,6 +92,7 @@ class LazarusViewModelTest {
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         engine = FakeEngine()
         spoken = mutableListOf()
+        undoTicks = 0
         controller = newController()
         ts = 10_000L
     }
@@ -104,6 +106,7 @@ class LazarusViewModelTest {
         notSureMs: Long = LazarusStateController.NOT_SURE_DISPLAY_MS,
         store: CalibrationProfileStore? = null,
         logger: GazeTelemetryLogger = GazeTelemetryLogger(),
+        undoFeedbackMs: Long = LazarusStateController.UNDO_FEEDBACK_DISPLAY_MS,
     ) = LazarusStateController(
         vsrEngine = engine,
         onSpeak = { text, locale, id -> spoken += Spoken(text, locale, id) },
@@ -111,6 +114,8 @@ class LazarusViewModelTest {
         notSureDisplayMs = notSureMs,
         calibrationStore = store,
         gazeLogger = logger,
+        onUndoFeedbackTick = { undoTicks++ },
+        undoFeedbackDisplayMs = undoFeedbackMs,
     )
 
     private val ui get() = controller.uiState.value
@@ -123,7 +128,19 @@ class LazarusViewModelTest {
         lookRight: Float = 0f,
         lookUp: Float = 0f,
         lookDown: Float = 0f,
-    ) = GazeRawFrame(ts, iris, lookLeft, lookRight, lookUp, 0f, 0f, 0f, lookDown)
+        blinkLeft: Float = 0f,
+        blinkRight: Float = 0f,
+    ) = GazeRawFrame(
+        timestampMs = ts,
+        irisHorizontalRatio = iris,
+        lookLeftBlendshape = lookLeft,
+        lookRightBlendshape = lookRight,
+        lookUpBlendshape = lookUp,
+        blinkLeft = blinkLeft,
+        blinkRight = blinkRight,
+        headYawDeg = 0f,
+        lookDownBlendshape = lookDown,
+    )
 
     private fun telemetry(g: GazeRawFrame?, face: Boolean = true) = FrameTelemetry(
         timestampMs = ts,
@@ -795,6 +812,147 @@ class LazarusViewModelTest {
         } finally {
             ioScope.cancel()
         }
+    }
+
+    // ------------------------------------------------------------------ eyes-closed undo & look-away
+
+    @Test
+    fun eyesClosedTwoSecondsUndoesLastWordRevertsLearningShowsBannerAndTicksWithoutSpeaking() {
+        controller = newController(undoFeedbackMs = 40L)
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("water")
+        assertEquals(listOf("i", "water"), ui.sentenceWords)
+        assertEquals(2, ui.learningStats.totalConfirmedWords)
+
+        // Open baseline then 2.1 s both-eyes closed.
+        feed(150) { gaze() }
+        feed(2_150) { gaze(blinkLeft = 0.88f, blinkRight = 0.88f) }
+
+        assertEquals(listOf("i"), ui.sentenceWords)
+        assertEquals(1, engine.undoCalls)
+        assertEquals(1, ui.learningStats.totalConfirmedWords)
+        assertEquals(1, undoTicks)
+        assertEquals("Removed 'water'", controller.undoFeedbackMessage.value)
+        assertTrue("Eyes-closed undo must never speak", spoken.isEmpty())
+
+        Thread.sleep(90)
+        assertNull("Undo feedback banner must auto-dismiss", controller.undoFeedbackMessage.value)
+    }
+
+    @Test
+    fun eyesClosedSixSecondsTriggersOnlyOneUndoUntilEyesReopen() {
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("water")
+
+        feed(150) { gaze() }
+        // Hold closed 6.0 s continuously -> must remove only "water".
+        feed(6_000) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+
+        assertEquals(listOf("i"), ui.sentenceWords)
+        assertEquals(1, engine.undoCalls)
+        assertEquals(1, undoTicks)
+        assertTrue(spoken.isEmpty())
+
+        // Open eyes to re-arm, then close 2.1 s -> removes "i".
+        feed(200) { gaze(blinkLeft = 0.05f, blinkRight = 0.05f) }
+        feed(2_150) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+
+        assertTrue(ui.sentenceWords.isEmpty())
+        assertEquals(2, engine.undoCalls)
+        assertEquals(2, undoTicks)
+        assertEquals("Removed 'i'", controller.undoFeedbackMessage.value)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun eyesClosedNormalBlinksNeverTriggerUndo() {
+        readyToListen()
+        confirmWordByTouch("water")
+
+        feed(150) { gaze() }
+        repeat(6) {
+            feed(330) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+            feed(250) { gaze(blinkLeft = 0.05f, blinkRight = 0.05f) }
+        }
+
+        assertEquals(listOf("water"), ui.sentenceWords)
+        assertEquals(0, engine.undoCalls)
+        assertEquals(0, undoTicks)
+        assertNull(controller.undoFeedbackMessage.value)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun eyesClosedNeverTriggersOnEmptySentenceCalibrationOrEmergency() {
+        readyToListen()
+
+        // 1) Empty sentence -> no trigger
+        feed(150) { gaze() }
+        feed(3_000) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+        assertEquals(0, engine.undoCalls)
+        assertEquals(0, undoTicks)
+        assertNull(controller.undoFeedbackMessage.value)
+
+        // Add a word, then test CALIBRATING and EMERGENCY_MENU.
+        feed(150) { gaze() }
+        confirmWordByTouch("water")
+
+        // 2) Calibration -> no trigger
+        controller.onEvent(LazarusEvent.StartCalibration)
+        assertEquals(LazarusFsmState.CALIBRATING, ui.fsmState)
+        feed(150) { gaze() }
+        feed(3_000) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+        assertEquals(listOf("water"), ui.sentenceWords)
+        assertEquals(0, engine.undoCalls)
+        assertEquals(0, undoTicks)
+
+        // 3) Emergency mode -> no trigger
+        controller.skipCalibration()
+        controller.onEvent(LazarusEvent.ModeChanged(LazarusMode.EMERGENCY_MENU))
+        feed(150) { gaze() }
+        feed(3_000) { gaze(blinkLeft = 0.90f, blinkRight = 0.90f) }
+        assertEquals(listOf("water"), ui.sentenceWords)
+        assertEquals(0, engine.undoCalls)
+        assertEquals(0, undoTicks)
+        assertNull(controller.undoFeedbackMessage.value)
+        assertTrue(spoken.isEmpty())
+    }
+
+    @Test
+    fun eyesClosedWithHighLookDownUndoesAndNeverTriggersSpeak() {
+        readyToListen()
+        confirmWordByTouch("i")
+        confirmWordByTouch("water")
+
+        feed(150) { gaze() }
+        // Eyelid closure can elevate eyeLookDown; blink gate must keep Speak silent while undo fires.
+        feed(2_200) { gaze(blinkLeft = 0.85f, blinkRight = 0.85f, lookDown = 0.72f) }
+
+        assertEquals(listOf("i"), ui.sentenceWords)
+        assertEquals(1, engine.undoCalls)
+        assertEquals(1, undoTicks)
+        assertTrue("Closed eyes with high lookDown must NEVER speak", spoken.isEmpty())
+        assertEquals(0f, controller.speakChipGazeProgress.value, 1e-4f)
+    }
+
+    @Test
+    fun lookingAwayDuringGazeConfirmingKeepsTop3CandidatesWaiting() {
+        readyToListen()
+        showCandidates("water", "pain", "help")
+        assertEquals(LazarusFsmState.GAZE_CONFIRMING, ui.fsmState)
+
+        // Look away completely (faceDetected = false) for 5 seconds.
+        val end = ts + 5_000L
+        while (ts < end) {
+            ts += 33L
+            controller.onTelemetry(telemetry(null, face = false))
+        }
+
+        assertEquals(LazarusFsmState.GAZE_CONFIRMING, ui.fsmState)
+        assertEquals(listOf("water", "pain", "help"), ui.top3Candidates.map { it.wordId })
+        assertTrue(spoken.isEmpty())
     }
 
     companion object {

@@ -1,6 +1,22 @@
-# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 17:19 IST)
+# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 18:10 IST)
 
-### Branch `release/v1-final` (off `ui/calib-on-facelock` `9c7fab1` — Installed on BOTH RMX3392 & RMX5108)
+### Branch `feat/eyes-closed-undo` (off `release/v1-final` `a0ed807` / tag `v1.0-core-demo` — Built & Tested, Awaiting RMX3392 USB)
+- **Fallback saved & verified:**
+  - Tagged `a0ed807` (`release/v1-final`) as **`v1.0-core-demo`** and pushed to `origin`.
+  - Copied exact installed APK to `D:\projects\lazarus_v1_final_GOOD.apk` (SHA-256 verified against `%TEMP%\lazarus-release-v1-final-debug.apk`).
+- **Looking-away behavior verified (Word Mode `GAZE_CONFIRMING`):**
+  - Harmless — Top-3 guesses wait indefinitely with zero timeout (`LazarusViewModel.kt:184-193` resets gaze state on `!frame.faceDetected` without dropping candidates; `GazeSelectorImpl.kt:274` only decays dwell in `NONE`). Look Up = Retry stays the only gaze discard path.
+- **Eyes-Closed Undo (`~2.0 s` both eyes closed):**
+  - `EyesClosedUndoDetector.kt` (`:core-gaze`, pure Kotlin): triggers once per closure when both `blinkLeft` and `blinkRight` stay closed for `2,000 ms` (`closedThreshold = 0.65f`, `closedSustainThreshold = 0.56f` > `SPEAK_CHIP_BLINK_GATE = 0.55f`, `openThreshold = 0.35f`); latches `firedForCurrentClosure` so holding 6 s still fires once until both eyes reopen; requires eyes open first if already shut on enable or face recovery.
+  - `LazarusViewModel.kt` / `LazarusRuntime.kt` / `MainActivity.kt` / `WordModeScreen.kt` / `OfflineTtsManager.kt`: enabled strictly in `WORD_MODE` when `sentenceWords.isNotEmpty()`, `fsmState != CALIBRATING`, and `!isSpeaking` (never fires during calibration, Gaze Practice, or Emergency); dispatches exact `LazarusEvent.UndoRequested` path (reverts Room exemplar + confirmation_log + n-gram counts + learning stats), never speaks, plays an offline `55 ms` 660 Hz soft tick (`OfflineTtsManager.playSoftTick`), and shows `"Removed '<word>'"` pill for `2,000 ms`.
+- **Verification (JVM + APK only; NOT installed yet — `RMX3392` unplugged, `RMX5108` intentionally untouched on `v1.0-core-demo` `a0ed807`):**
+  - **`374/374` Gradle unit tests PASS** (`app: 219` incl. 6 new eyes-closed-undo & look-away tests, `core-contracts: 1`, `core-gaze: 52` incl. 6 new `EyesClosedUndoDetectorTest`, `core-lm: 10`, `core-vision: 33`, `core-vsr: 59`; `FAIL=0 ERR=0 SKIP=0`).
+  - **`50/50` Python script tests PASS**, **`6/6` `demo_preflight.py --repo-only --apk` PASS** (models uncompressed).
+  - Staged APK ready for `RMX3392`: `%TEMP%\lazarus-feat-eyes-closed-undo-debug.apk`.
+
+---
+
+### Branch `release/v1-final` (off `ui/calib-on-facelock` `9c7fab1` — Tagged `v1.0-core-demo`, Installed on BOTH RMX3392 & RMX5108)
 - **Gaze mirror root cause & fix (evidence: `RMX3392` `16:27:08–16:27:12` `LAZARUS_GAZE_DIAG`):**
   - During `CALIB_LEFT` (screen LEFT dot), raw `GazeRawExtractor` reported `iris=+0.157, lookR=0.725, yaw=+24.5°, fused=+0.326` (`left=+0.286`), while `CALIB_RIGHT` (screen RIGHT dot) reported `iris=-0.058, lookL=0.470, yaw=-10.8°, fused=-0.228` (`right=-0.120`), causing both swapped L/R selection AND every calibration to fail (`calib valid=false`).
   - Fix in `GazeRawExtractor.kt`: removed erroneous `-` on `irisHorizontalRatio` (`+0.5 * (posR + posL)`) and swapped `lookLeft` (`eyeLookInLeft`/`eyeLookOutRight`) ↔ `lookRight` (`eyeLookOutLeft`/`eyeLookInRight`), leaving `headYawDeg` untouched so all 3 signals align cleanly (mouth ROI crops untouched).

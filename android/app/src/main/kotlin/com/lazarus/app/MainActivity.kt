@@ -206,6 +206,7 @@ private fun LazarusRoot(
             scope = runtimeIoScope,
             userId = DEFAULT_USER_ID,
             autoCalibration = false,
+            onUndoFeedbackTick = { ttsManager.playSoftTick() },
         )
     }
     DisposableEffect(runtime) {
@@ -217,6 +218,7 @@ private fun LazarusRoot(
 
     val uiState by runtime.controller.uiState.collectAsState()
     val speakChipProgress by runtime.controller.speakChipGazeProgress.collectAsState()
+    val undoFeedbackMessage by runtime.controller.undoFeedbackMessage.collectAsState()
     val lastLatencyMs by runtime.controller.lastPredictionLatencyMs.collectAsState()
     val lastPredictionAnalytics by runtime.controller.lastPredictionAnalytics.collectAsState()
     val isGazeCalibrated by runtime.controller.isGazeCalibrated.collectAsState()
@@ -511,6 +513,9 @@ private fun LazarusRoot(
             hasLiveLearningUpdate = true
         }
     }
+    LaunchedEffect(undoFeedbackMessage) {
+        if (undoFeedbackMessage != null) hasLiveLearningUpdate = true
+    }
     val effectiveLearningStats = if (hasLiveLearningUpdate) {
         uiState.learningStats
     } else {
@@ -793,6 +798,7 @@ private fun LazarusRoot(
                         onSpeakTap = { runtime.controller.onEvent(LazarusEvent.SpeakRequested) },
                         onOpenSosMenu = { selectDestination(AppDestination.EMERGENCY) },
                         cameraActive = wordCameraActive,
+                        undoFeedbackMessage = undoFeedbackMessage,
                         onStartCamera = { startWordCamera(forceCalib = false) },
                         onStopCamera = { stopWordCamera() },
                         onOpenSettings = { selectDestination(AppDestination.SETTINGS) },

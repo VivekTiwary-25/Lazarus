@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -120,6 +121,7 @@ fun WordModeScreen(
     onOpenRecorder: () -> Unit = {},
     modifier: Modifier = Modifier,
     cameraActive: Boolean = false,
+    undoFeedbackMessage: String? = null,
     onStartCamera: () -> Unit = {},
     onStopCamera: () -> Unit = {},
     onOpenSettings: () -> Unit = onOpenRecorder,
@@ -215,21 +217,26 @@ fun WordModeScreen(
                     } else {
                         val notSureVisible = uiState.notSureReason != null
 
-                        // Top-center slot: Not-sure banner OR Retry hint (right where the user looks UP).
-                        if (notSureVisible || showCandidates) {
-                            Box(
+                        // Top-center slot: Undo feedback, Not-sure banner, and/or Retry hint (right where the user looks UP).
+                        val hasUndoFeedback = !undoFeedbackMessage.isNullOrBlank()
+                        if (hasUndoFeedback || notSureVisible || showCandidates) {
+                            Column(
                                 modifier = Modifier
                                     .align(Alignment.TopCenter)
                                     .fillMaxWidth()
                                     .padding(top = 10.dp, start = 12.dp, end = 12.dp),
-                                contentAlignment = Alignment.TopCenter,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
+                                if (hasUndoFeedback) {
+                                    UndoFeedbackPill(message = undoFeedbackMessage!!)
+                                }
                                 if (notSureVisible) {
                                     NotSureRejectionBanner(
                                         reason = uiState.notSureReason,
                                         onDismiss = onDismissNotSure,
                                     )
-                                } else {
+                                } else if (showCandidates) {
                                     HeroRetryHintPill(
                                         gazeState = uiState.gazeState,
                                         isGazeConfirming = isGazeConfirming,
@@ -326,6 +333,36 @@ fun WordModeScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun UndoFeedbackPill(
+    message: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(LazarusColors.SolidPanel)
+            .border(2.dp, LazarusColors.FocusRing, RoundedCornerShape(22.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.Undo,
+            contentDescription = null,
+            tint = LazarusColors.FocusRing,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = message,
+            color = LazarusColors.PrimaryText,
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
 

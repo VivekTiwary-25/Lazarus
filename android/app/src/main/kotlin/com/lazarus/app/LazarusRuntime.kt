@@ -44,6 +44,7 @@ class LazarusRuntime internal constructor(
     private val userId: String,
     val engine: WordVsrEngine,
     autoCalibration: Boolean = true,
+    onUndoFeedbackTick: () -> Unit = {},
 ) : AutoCloseable {
     constructor(
         context: Context,
@@ -53,7 +54,8 @@ class LazarusRuntime internal constructor(
         userId: String = "vivek",
         engineFactory: (Context, String) -> WordVsrEngine = { c, u -> WordVsrEngineImpl.createAndroid(c, u) },
         autoCalibration: Boolean = true,
-    ) : this(context.filesDir, vocabData, onSpeak, scope, userId, engineFactory(context, userId), autoCalibration)
+        onUndoFeedbackTick: () -> Unit = {},
+    ) : this(context.filesDir, vocabData, onSpeak, scope, userId, engineFactory(context, userId), autoCalibration, onUndoFeedbackTick)
 
     private val lifecycle: LazarusEngineLifecycle = when (engine) {
         is WordVsrEngineImpl -> object : LazarusEngineLifecycle {
@@ -100,6 +102,7 @@ class LazarusRuntime internal constructor(
         scope = runtimeScope,
         userId = userId,
         autoCalibration = autoCalibration,
+        onUndoFeedbackTick = onUndoFeedbackTick,
     )
 
     /** Idempotent for the same configuration; seeds are reloaded only when vocabulary changes. */
