@@ -201,7 +201,7 @@ fun EmergencyMenuScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 EmergencyScrollButton(
-                    text = "Scroll Up",
+                    text = "Up",
                     icon = Icons.Rounded.KeyboardArrowUp,
                     contentDesc = "Scroll emergency phrases up",
                     enabled = gridState.canScrollBackward,
@@ -209,7 +209,7 @@ fun EmergencyMenuScreen(
                     modifier = Modifier.weight(1f),
                 )
                 EmergencyScrollButton(
-                    text = "Scroll Down",
+                    text = "Down",
                     icon = Icons.Rounded.KeyboardArrowDown,
                     contentDesc = "Scroll emergency phrases down",
                     enabled = gridState.canScrollForward,
