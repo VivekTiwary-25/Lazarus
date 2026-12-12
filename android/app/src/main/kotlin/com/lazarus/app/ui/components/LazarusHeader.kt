@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.LazarusMode
 import com.lazarus.contracts.SupportedLocale
+import dev.chrisbanes.haze.HazeState
 
 internal fun localeAccessibilityLabel(locale: SupportedLocale): String = when (locale) {
     SupportedLocale.EN_IN -> "English (EN)"
@@ -121,11 +122,14 @@ internal fun LazarusLogoMark(
 }
 
 /**
- * Patient-facing brand header: ONLY the Lazarus clay logo mark + "Lazarus" wordmark,
- * top-left, with no status chip or diagnostics gear (those live in Settings now).
+ * Patient-facing brand header, top-left only: an optional compact Liquid Glass sidebar toggle
+ * ([LazarusSidebarToggleButton], shown when [onOpenSidebar] is non-null), then the Lazarus clay
+ * logo mark + "Lazarus" wordmark. Nothing on the right — no status chip or diagnostics gear
+ * (those live in Settings now).
  *
  * [usbConnected] and [onOpenDiagnostics] are kept (with defaults) purely for call-site
- * backward compatibility and are intentionally not rendered.
+ * backward compatibility and are intentionally not rendered. [hazeState] is the shared
+ * backdrop the toggle button blurs on Android 12+ (it blurs its own static backdrop when null).
  */
 @Suppress("UNUSED_PARAMETER")
 @Composable
@@ -133,26 +137,37 @@ fun LazarusTopBar(
     usbConnected: Boolean = false,
     modifier: Modifier = Modifier,
     onOpenDiagnostics: (() -> Unit)? = null,
+    onOpenSidebar: (() -> Unit)? = null,
+    hazeState: HazeState? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 6.dp)
-            .semantics(mergeDescendants = true) { heading() },
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Start,
     ) {
-        LazarusLogoMark(size = 42.dp, cornerRadius = 14.dp)
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = "Lazarus",
-            color = LazarusColors.PrimaryText,
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (onOpenSidebar != null) {
+            LazarusSidebarToggleButton(onClick = onOpenSidebar, hazeState = hazeState)
+            Spacer(Modifier.width(10.dp))
+        }
+        // Brand heading is merged separately so the toggle button keeps its own button semantics.
+        Row(
+            modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LazarusLogoMark(size = 42.dp, cornerRadius = 14.dp)
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Lazarus",
+                color = LazarusColors.PrimaryText,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

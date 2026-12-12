@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,7 +48,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -104,7 +112,92 @@ private fun activeColorsFor(destination: AppDestination): ActiveNavColors =
     }
 
 /**
- * Collapsed slim frosted-glass navigation rail (60.dp). Static — no idle animation.
+ * Compact 46.dp floating Liquid Glass squircle that opens the navigation sidebar.
+ * Lives inside [LazarusTopBar] next to the Lazarus logo, so the collapsed home screen spends
+ * zero width on a permanent rail. Static — no idle animation.
+ */
+@Composable
+fun LazarusSidebarToggleButton(
+    onClick: () -> Unit,
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    LazarusGlassSidebarSurface(
+        hazeState = hazeState,
+        modifier = modifier.size(46.dp),
+        shape = shape,
+        blurRadius = 16.dp,
+        shadowElevation = 6.dp,
+    ) {
+        // Clickable lives inside the clipped glass so the ripple follows the squircle.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics {
+                    contentDescription = "Expand navigation sidebar"
+                    role = Role.Button
+                }
+                .clickable(role = Role.Button, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            SidebarLeftGlyph(color = LazarusColors.PrimaryText)
+        }
+    }
+}
+
+/**
+ * Minimal "sidebar.left"-style glyph: rounded window outline, left pane divider, and two
+ * short nav dashes inside the left pane. Decorative (the parent carries the description).
+ */
+@Composable
+private fun SidebarLeftGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val strokePx = 1.8.dp.toPx()
+        val half = strokePx / 2f
+        val frameHeight = 17.dp.toPx()
+        val top = (size.height - frameHeight) / 2f + half
+        val bottom = top + frameHeight - strokePx
+        val left = half
+        val right = size.width - half
+        val corner = 4.5.dp.toPx()
+
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(left, top),
+            size = Size(right - left, bottom - top),
+            cornerRadius = CornerRadius(corner, corner),
+            style = Stroke(width = strokePx),
+        )
+        // Left pane divider.
+        val dividerX = 8.4.dp.toPx()
+        drawLine(
+            color = color,
+            start = Offset(dividerX, top),
+            end = Offset(dividerX, bottom),
+            strokeWidth = strokePx,
+        )
+        // Two tiny nav dashes in the left pane.
+        val dashStart = 3.6.dp.toPx()
+        val dashEnd = 5.5.dp.toPx()
+        val firstDashY = top + 3.8.dp.toPx()
+        val secondDashY = firstDashY + 3.2.dp.toPx()
+        listOf(firstDashY, secondDashY).forEach { y ->
+            drawLine(
+                color = color,
+                start = Offset(dashStart, y),
+                end = Offset(dashEnd, y),
+                strokeWidth = strokePx,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/**
+ * Legacy collapsed slim frosted-glass navigation rail (60.dp). Kept compiling for backward
+ * compatibility; the home screen now uses [LazarusSidebarToggleButton] inside [LazarusTopBar]
+ * plus [LazarusSidebarDrawerOverlay] instead of a permanent rail. Static — no idle animation.
  */
 @Composable
 fun LazarusSidebarRail(
@@ -244,7 +337,8 @@ private fun RailItem(
 }
 
 /**
- * Expanded frosted-glass navigation drawer (248.dp) over a warm dismiss scrim.
+ * Floating Liquid Glass navigation sidebar (276.dp inset sheet, 34.dp corners) over an
+ * ultra-light airy scrim, so the app stays luminous right behind the glass.
  * Slides/fades in on open; instant when the system reduced-motion setting is on.
  * Tap-only: tapping a row selects + dismisses, tapping the scrim or Back dismisses.
  */
@@ -270,7 +364,7 @@ fun LazarusSidebarDrawerOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(LazarusColors.PrimaryText.copy(alpha = 0.22f))
+                    .background(LazarusColors.PrimaryText.copy(alpha = 0.12f))
                     .semantics { contentDescription = "Close navigation sidebar" }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -287,25 +381,27 @@ fun LazarusSidebarDrawerOverlay(
             enter = if (reducedMotion) {
                 EnterTransition.None
             } else {
-                slideInHorizontally(tween(260, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth } +
-                    fadeIn(tween(200))
+                slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth } +
+                    fadeIn(tween(220))
             },
             exit = if (reducedMotion) {
                 ExitTransition.None
             } else {
-                slideOutHorizontally(tween(200, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth } +
-                    fadeOut(tween(160))
+                slideOutHorizontally(tween(220, easing = FastOutSlowInEasing)) { fullWidth -> -fullWidth } +
+                    fadeOut(tween(180))
             },
         ) {
             LazarusGlassSidebarSurface(
                 hazeState = hazeState,
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(248.dp)
+                    .padding(start = 12.dp, top = 8.dp, bottom = 12.dp)
+                    .width(276.dp)
                     // Swallow taps on empty panel area so they don't fall through to the scrim.
                     .pointerInput(Unit) { detectTapGestures { } },
-                blurRadius = 26.dp,
-                shadowElevation = 16.dp,
+                shape = RoundedCornerShape(34.dp),
+                blurRadius = 22.dp,
+                shadowElevation = 20.dp,
             ) {
                 DrawerContent(
                     activeDestination = activeDestination,
@@ -326,57 +422,51 @@ private fun DrawerContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 16.dp),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            LazarusLogoMark(size = 40.dp, cornerRadius = 13.dp, iconSize = 22.dp)
+            LazarusLogoMark(size = 38.dp, cornerRadius = 12.dp, iconSize = 21.dp)
             Spacer(Modifier.width(10.dp))
             Text(
                 text = "Lazarus",
                 color = LazarusColors.PrimaryText,
-                fontSize = 21.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(LazarusColors.SolidPanel)
-                    .border(1.dp, LazarusColors.Border, CircleShape)
-                    .semantics {
-                        contentDescription = "Collapse navigation sidebar"
-                        role = Role.Button
-                    }
-                    .clickable(role = Role.Button, onClick = onDismiss),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronLeft,
-                    contentDescription = null,
-                    tint = LazarusColors.PrimaryText,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+            GlassCollapseButton(onClick = onDismiss)
         }
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
+        // Delicate glass divider.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp)
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.45f)),
+        )
+        Spacer(Modifier.height(8.dp))
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                // Inner padding keeps the active pill's soft shadow inside the scroll viewport.
+                .padding(horizontal = 4.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             AppDestination.entries.forEach { destination ->
-                DrawerRow(
+                GlassNavPill(
                     destination = destination,
                     active = destination == activeDestination,
                     onClick = {
@@ -385,12 +475,10 @@ private fun DrawerContent(
                     },
                 )
             }
-            // Room for the clay shadow of the last row inside the scroll viewport.
-            Spacer(Modifier.height(4.dp))
         }
 
         Text(
-            text = "On-device · Tap-only menu",
+            text = "On-device · Tap-only",
             color = LazarusColors.SecondaryText,
             fontSize = 11.sp,
             maxLines = 1,
@@ -398,78 +486,139 @@ private fun DrawerContent(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 10.dp, start = 4.dp),
+                .padding(top = 8.dp, start = 8.dp),
         )
     }
 }
 
+/** 40.dp circular translucent glass collapse button with a crisp white rim. */
 @Composable
-private fun DrawerRow(
+private fun GlassCollapseButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = 0.90f), CircleShape)
+            .semantics {
+                contentDescription = "Collapse navigation sidebar"
+                role = Role.Button
+            }
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = LazarusColors.PrimaryText,
+            modifier = Modifier.size(24.dp),
+        )
+    }
+}
+
+/**
+ * Airy translucent Liquid Glass navigation pill.
+ * - Unselected: White @ 0.34 glass with a White @ 0.62 specular hairline, translucent icon disc.
+ * - Active: vibrant tinted pill (deep teal for Word Mode / Analytics / Settings, rose for
+ *   Emergency) with a glossy top-left highlight edge and a soft hue-matched shadow.
+ */
+@Composable
+private fun GlassNavPill(
     destination: AppDestination,
     active: Boolean,
     onClick: () -> Unit,
 ) {
     val isEmergency = destination == AppDestination.EMERGENCY
-    val activeColors = activeColorsFor(destination)
+    val pillShape = RoundedCornerShape(22.dp)
 
-    val rowContainer = when {
-        active && isEmergency -> LazarusColors.SosContainer
-        active -> LazarusColors.ClayCardTop1
-        else -> LazarusColors.ClayCardDefault
+    val container: Color
+    val titleColor: Color
+    val subtitleColor: Color
+    val discColor: Color
+    val iconTint: Color
+    val shadowTint: Color
+    when {
+        active && isEmergency -> {
+            container = LazarusColors.SosContainer.copy(alpha = 0.94f)
+            titleColor = LazarusColors.SosText
+            subtitleColor = LazarusColors.SosText
+            discColor = LazarusColors.SosText.copy(alpha = 0.10f)
+            iconTint = LazarusColors.SosText
+            shadowTint = LazarusColors.SosText
+        }
+        active -> {
+            container = LazarusColors.ClaySpeakButton.copy(alpha = 0.90f)
+            titleColor = LazarusColors.SpeakLabel
+            subtitleColor = LazarusColors.SpeakLabel
+            discColor = Color.White.copy(alpha = 0.16f)
+            iconTint = LazarusColors.SpeakLabel
+            shadowTint = LazarusColors.ClaySpeakButton
+        }
+        else -> {
+            container = Color.White.copy(alpha = 0.34f)
+            titleColor = LazarusColors.PrimaryText
+            subtitleColor = LazarusColors.SecondaryText
+            discColor = Color.White.copy(alpha = 0.68f)
+            iconTint = LazarusColors.PrimaryText
+            shadowTint = Color.Transparent
+        }
     }
-    val titleColor = if (active && isEmergency) LazarusColors.SosText else LazarusColors.PrimaryText
-    val subtitleColor = if (active && isEmergency) LazarusColors.SosText else LazarusColors.SecondaryText
-    val badgeContainer = if (active) {
-        if (isEmergency) LazarusColors.SosText else LazarusColors.ClaySpeakButton
-    } else {
-        LazarusColors.SolidPanel
-    }
-    val badgeIcon = if (active) {
-        if (isEmergency) LazarusColors.SosContainer else LazarusColors.SpeakLabel
-    } else {
-        LazarusColors.PrimaryText
-    }
-    val rowBorder = if (active) {
-        BorderStroke(2.dp, activeColors.indicator)
-    } else {
-        BorderStroke(1.dp, LazarusColors.Border)
+    val borderBrush = remember(active) {
+        if (active) {
+            // Glossy top-left highlight fading out toward the bottom-right.
+            Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.38f),
+                0.55f to Color.White.copy(alpha = 0.06f),
+                1f to Color.White.copy(alpha = 0f),
+            )
+        } else {
+            Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.62f)),
+            )
+        }
     }
 
-    LazarusClayCard(
-        onClick = onClick,
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 60.dp)
-            .semantics { selected = active },
-        containerColor = rowContainer,
-        contentColor = titleColor,
-        cornerRadius = 20.dp,
-        shape = RoundedCornerShape(20.dp),
-        border = rowBorder,
-        shadowElevation = if (active) 5.dp else 3.dp,
+            .heightIn(min = 64.dp)
+            .then(
+                if (active) {
+                    Modifier.shadow(
+                        elevation = 8.dp,
+                        shape = pillShape,
+                        clip = false,
+                        ambientColor = shadowTint.copy(alpha = 0.24f),
+                        spotColor = shadowTint.copy(alpha = 0.32f),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .clip(pillShape)
+            .background(container)
+            .border(width = 1.dp, brush = borderBrush, shape = pillShape)
+            .semantics(mergeDescendants = true) { selected = active }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Row(
-            modifier = Modifier
-                .align(Alignment.CenterStart)
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(badgeContainer)
-                    .then(
-                        if (active) Modifier else Modifier.border(1.dp, LazarusColors.Border, RoundedCornerShape(14.dp)),
-                    ),
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(discColor),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = destination.icon,
                     contentDescription = null,
-                    tint = badgeIcon,
+                    tint = iconTint,
                     modifier = Modifier.size(22.dp),
                 )
             }
