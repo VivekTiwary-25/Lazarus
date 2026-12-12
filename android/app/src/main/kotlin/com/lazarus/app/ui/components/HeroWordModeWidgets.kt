@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -122,8 +121,7 @@ fun HeroRetryHintPill(
     modifier: Modifier = Modifier,
 ) {
     val retryActive = isGazeConfirming && gazeState.activeZone == GazeZone.UP_RETRY
-    val shape = RoundedCornerShape(20.dp)
-    Surface(
+    LazarusClayCard(
         onClick = onTapRetry,
         modifier = modifier
             .heightIn(min = 44.dp)
@@ -131,12 +129,12 @@ fun HeroRetryHintPill(
                 contentDescription = "Look up to retry"
                 role = Role.Button
             },
-        shape = shape,
-        color = LazarusColors.SolidPanel,
+        shape = RoundedCornerShape(24.dp),
+        cornerRadius = 24.dp,
+        containerColor = LazarusColors.SolidPanel,
         contentColor = LazarusColors.FocusRing,
-        border = BorderStroke(if (retryActive) 2.5.dp else 1.5.dp, LazarusColors.FocusRing),
-        tonalElevation = 0.dp,
-        shadowElevation = 4.dp,
+        border = if (retryActive) BorderStroke(2.5.dp, LazarusColors.FocusRing) else null,
+        shadowElevation = 7.dp,
     ) {
         Row(
             modifier = Modifier
@@ -243,11 +241,8 @@ fun HeroTop3CandidateRow(
                 val isCenter = zone == GazeZone.CENTER
                 val active = isGazeConfirming && gazeState.activeZone == zone
                 val isConfirmPulsing = pulsedCandidateIndex == candidateIndex
-                val cardBorder = when {
-                    active -> BorderStroke(3.dp, LazarusColors.FocusRing)
-                    isCenter -> BorderStroke(1.5.dp, LazarusColors.FocusRing)
-                    else -> BorderStroke(1.dp, LazarusColors.Border)
-                }
+                // Borderless soft 3D clay at rest; crisp FocusRing outline only while actively gazed.
+                val cardBorder = if (active) BorderStroke(3.dp, LazarusColors.FocusRing) else null
 
                 LazarusClayCard(
                     onClick = {
@@ -263,18 +258,18 @@ fun HeroTop3CandidateRow(
                     modifier = Modifier
                         .weight(if (isCenter) 1.15f else 1f)
                         .fillMaxHeight(),
-                    shape = RoundedCornerShape(22.dp),
-                    cornerRadius = 22.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    cornerRadius = 26.dp,
                     // Opaque audited fills so labels stay legible over live camera video.
                     containerColor = if (isCenter) LazarusColors.ClayCardTop1 else LazarusColors.ClayCardDefault,
                     contentColor = LazarusColors.PrimaryText,
                     border = cardBorder,
-                    shadowElevation = if (isCenter) 8.dp else 5.dp,
+                    shadowElevation = if (isCenter) 11.dp else 8.dp,
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 126.dp)
+                            .heightIn(min = 132.dp)
                             .padding(horizontal = 6.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
@@ -299,11 +294,11 @@ fun HeroTop3CandidateRow(
                         )
                         // Reserved circular dwell-ring slot below the word (zero horizontal collision, no layout jump).
                         Box(
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(34.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (candidate != null && active && gazeState.dwellProgress > 0f) {
-                                HeroDwellRing(gazeState.dwellProgress, "Confirm ${candidate.text}", ringSize = 32.dp)
+                                HeroDwellRing(gazeState.dwellProgress, "Confirm ${candidate.text}", ringSize = 34.dp)
                             }
                         }
                         // Centre Re-Arm Rule cue stays visible whenever the user looks at Centre.
@@ -508,10 +503,10 @@ fun HeroSentenceBar(
         modifier = modifier.fillMaxWidth(),
         containerColor = LazarusColors.SolidPanel,
         contentColor = LazarusColors.PrimaryText,
-        shape = RoundedCornerShape(24.dp),
-        cornerRadius = 24.dp,
-        border = BorderStroke(1.dp, LazarusColors.Border),
-        shadowElevation = 5.dp,
+        shape = RoundedCornerShape(26.dp),
+        cornerRadius = 26.dp,
+        border = null,
+        shadowElevation = 7.dp,
     ) {
         Column(
             modifier = Modifier
@@ -595,20 +590,20 @@ fun HeroSentenceBar(
                     LazarusClayCard(
                         onClick = onUndo,
                         modifier = Modifier
-                            .size(52.dp)
+                            .size(54.dp)
                             .semantics {
                                 contentDescription = "Undo last word"
                                 role = Role.Button
                             },
                         containerColor = LazarusColors.ClayCardDefault,
                         contentColor = LazarusColors.PrimaryText,
-                        shape = RoundedCornerShape(16.dp),
-                        cornerRadius = 16.dp,
-                        border = BorderStroke(1.dp, LazarusColors.Border),
-                        shadowElevation = 4.dp,
+                        shape = RoundedCornerShape(20.dp),
+                        cornerRadius = 20.dp,
+                        border = null,
+                        shadowElevation = 7.dp,
                     ) {
                         Box(
-                            modifier = Modifier.size(52.dp),
+                            modifier = Modifier.size(54.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -622,28 +617,24 @@ fun HeroSentenceBar(
                 }
             }
 
-            // Primary Clay Speak button (enabled ONLY when sentence is non-empty).
+            // Plush borderless 3D clay Speak pillow (enabled ONLY when sentence is non-empty).
             LazarusClayCard(
                 onClick = onSpeakTap,
                 enabled = hasSentence,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 60.dp),
-                shape = RoundedCornerShape(22.dp),
-                cornerRadius = 22.dp,
+                    .heightIn(min = 66.dp),
+                shape = RoundedCornerShape(30.dp),
+                cornerRadius = 30.dp,
                 containerColor = if (hasSentence) LazarusColors.ClaySpeakButton else LazarusColors.ClayCardDefault,
                 contentColor = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
-                border = if (hasSentence) {
-                    BorderStroke(1.5.dp, LazarusColors.FocusRing)
-                } else {
-                    BorderStroke(1.dp, LazarusColors.Border)
-                },
-                shadowElevation = if (hasSentence) 7.dp else 0.dp,
+                border = null,
+                shadowElevation = if (hasSentence) 11.dp else 4.dp,
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 60.dp),
+                        .heightIn(min = 66.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     // Motion 4: Soft concentric calm-teal ripple ONLY while TTS is actively speaking.
@@ -665,7 +656,7 @@ fun HeroSentenceBar(
                         Text(
                             text = if (isSpeaking) "Speaking…" else "Speak",
                             color = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
-                            fontSize = 20.sp,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
@@ -674,7 +665,7 @@ fun HeroSentenceBar(
 
             // Compact hands-free "Look ↑ to speak" progress pill (also tappable as fallback).
             if (hasSentence) {
-                Surface(
+                LazarusClayCard(
                     onClick = onSpeakTap,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -683,11 +674,12 @@ fun HeroSentenceBar(
                             contentDescription = "Look up to speak"
                             role = Role.Button
                         },
-                    shape = RoundedCornerShape(16.dp),
-                    color = LazarusColors.ClayCardTop1,
-                    border = BorderStroke(1.dp, LazarusColors.FocusRing),
-                    tonalElevation = 0.dp,
-                    shadowElevation = 2.dp,
+                    shape = RoundedCornerShape(20.dp),
+                    cornerRadius = 20.dp,
+                    containerColor = LazarusColors.ClayCardTop1,
+                    contentColor = LazarusColors.PrimaryText,
+                    border = null,
+                    shadowElevation = 4.dp,
                 ) {
                     Row(
                         modifier = Modifier
