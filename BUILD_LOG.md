@@ -1,6 +1,6 @@
 # Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 15:30 IST)
 
-### Branch `fix/face-lock` (off `ui/redesign-v2-final` `1068a25` — Built & Verified, Pending USB Reconnect for Live FPS + Install)
+### Branch `fix/face-lock` (off `ui/redesign-v2-final` `1068a25` — Installed on RMX3392 & Verified)
 - **Root cause fixed (Round 2 judge demo log `%TEMP%\judge_round2.log`):**
   - `FaceLandmarkerEngine.kt` previously ran `.setNumFaces(1)` + `firstOrNull()`, so bystanders walking behind caused single-face ping-pong (`dyaw = 28°–57.5°` in `< 0.5 s`), cross-person velocity spikes (`peak = 0.94–1.77`), `21/54 (38.9%)` V-VAD discards, and repeated 15-frame warmup resets on 1-frame drops.
 - **What changed (zero `:core-contracts`, `:core-gaze`, `:core-vsr`, `:core-lm`, UI, or locked-rule changes):**
@@ -9,7 +9,7 @@
   - `VisualVad.kt`: `faceLossGraceFrames = 3` so 1–3 missed frames never abort an active capture or re-arm the 15-frame warmup; `>= 4` missed frames finalize and re-arm warmup.
   - `OfflineTtsManager.kt`: 1-line `AudioTrack` state/playState guard before `playbackHeadPosition` to prevent non-fatal `IllegalStateException` during rapid Emergency WAV overlaps.
 - **Verification:** `346/346` Gradle unit tests PASS (`app: 196`, `core-contracts: 1`, `core-gaze: 46`, `core-lm: 10`, `core-usb: 1`, `core-vision: 33`, `core-vsr: 59`, including 5 new `PrimaryFaceLockTest` + 1 new grace-period `VisualVad` test), `6/6` `demo_preflight.py --repo-only --apk` PASS (both `.task` and `.onnx` uncompressed). Staged APK: `%TEMP%\lazarus-fix-face-lock-debug.apk`.
-- **Phone status (`RMX3392` / `EILZRCFQLZIZ6H6P`):** Currently unplugged (on tripod for extra Train takes). **Live GPU fps with `numFaces=4` (fallback to `3` if `< 20 fps`) and `adb install -r` are pending USB reconnect** — not yet installed or fps-measured on device.
+- **Phone verification (`RMX3392` / `EILZRCFQLZIZ6H6P`):** Installed via `adb install -r` (app data preserved; 479 Train / 81 Test / 40 OOV clips on disk; 16 MiB logcat buffer preserved, not cleared). Live `LAZARUS_VISION` GPU heartbeat with `num_faces=4` (5 consecutive 5 s windows, `15:59:40–16:00:00`, 0 faces in frame): **`24.1–27.0 fps`**, median latency **`24–26 ms`**, p90 **`31–34 ms`**, `camera_fps=29.9–30.0`, `thermal_status=0` (well above `20 fps` threshold; multi-face live fps to be confirmed during Step 3 bystander test).
 
 ---
 
