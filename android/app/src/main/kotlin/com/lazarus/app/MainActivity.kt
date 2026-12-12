@@ -54,6 +54,7 @@ import com.lazarus.app.ui.GazePracticeScreen
 import com.lazarus.app.ui.GazePracticeSession
 import com.lazarus.app.ui.RecorderScreen
 import com.lazarus.app.ui.SettingsScreen
+import com.lazarus.app.ui.StepwiseCalibrationSession
 import com.lazarus.app.ui.VisionDebugSummary
 import com.lazarus.app.ui.WordModeScreen
 import com.lazarus.app.ui.components.AppDestination
@@ -61,6 +62,7 @@ import com.lazarus.app.ui.components.DemoDiagnosticsUiState
 import com.lazarus.app.ui.components.FrontCameraView
 import com.lazarus.app.ui.components.LazarusSidebarDrawerOverlay
 import com.lazarus.app.ui.components.LazarusTopBar
+import com.lazarus.app.ui.components.StepwiseCalibrationOverlay
 import com.lazarus.app.ui.components.VocabPreset
 import com.lazarus.app.ui.components.WarmStaticBlobBackdrop
 import com.lazarus.app.ui.components.supportsRealGlassBlur
@@ -83,6 +85,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -176,6 +179,8 @@ private fun LazarusRoot(
     }
 
     val telemetryFlow = remember { MutableStateFlow<FrameTelemetry?>(null) }
+    val calibrationSession = remember { StepwiseCalibrationSession() }
+    val calibrationState by calibrationSession.state.collectAsState()
     val statsFlow = remember { MutableStateFlow(VisionStats()) }
     val debugFlow = remember { MutableStateFlow(VisionDebugSummary()) }
     val telemetry by telemetryFlow.collectAsState()
@@ -200,6 +205,7 @@ private fun LazarusRoot(
             },
             scope = runtimeIoScope,
             userId = DEFAULT_USER_ID,
+            autoCalibration = false,
         )
     }
     DisposableEffect(runtime) {
@@ -230,20 +236,30 @@ private fun LazarusRoot(
         runtime.onTtsSpeaking(ttsStatus.isSpeaking)
     }
 
-    // Persist calibrated profile ONLY after a valid live calibration completes (never after skip)
-    var previousFsm by remember { mutableStateOf(uiState.fsmState) }
-    LaunchedEffect(uiState.fsmState, isGazeCalibrated) {
-        if (previousFsm == LazarusFsmState.CALIBRATING &&
-            uiState.fsmState == LazarusFsmState.LISTENING_LIPS &&
-            isGazeCalibrated &&
-            runtime.gazeSelector.lastCalibrationValid
+    // Drive guided calibration timing only while the calibration overlay is visible and unobstructed.
+    LaunchedEffect(
+        uiState.fsmState,
+        activeDestination,
+        wordCameraActive,
+        recorderOpen,
+        sidebarExpanded,
+        practiceSession,
+    ) {
+        if (uiState.fsmState == LazarusFsmState.CALIBRATING &&
+            activeDestination == AppDestination.WORD_MODE &&
+            wordCameraActive &&
+            !recorderOpen &&
+            !sidebarExpanded &&
+            practiceSession == null
         ) {
-            scope.launch(Dispatchers.IO) {
-                runCatching { runtime.onCalibrationCompleted() }
-                    .onFailure { Log.w(TAG, "Failed to persist gaze calibration", it) }
+            while (true) {
+                calibrationSession.tick()
+                delay(16L)
             }
+        } else if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
+            // Never capture a target while another screen or drawer is covering the calibration.
+            calibrationSession.onRedoCalibration()
         }
-        previousFsm = uiState.fsmState
     }
 
     // Real VSR latencies feed the Analytics sparkline (engine-failure fallbacks carry null latency).
@@ -334,6 +350,7 @@ private fun LazarusRoot(
         if (!forceCalib && launchOptions.skipCalibration) {
             runtime.controller.skipCalibration()
         } else {
+            calibrationSession.onRedoCalibration()
             runtime.controller.onEvent(LazarusEvent.StartCalibration)
         }
     }
@@ -471,6 +488,7 @@ private fun LazarusRoot(
             onRecalibrateGaze = {
                 recorderOpen = false
                 activeDestination = AppDestination.WORD_MODE
+                calibrationSession.onRedoCalibration()
                 startWordCamera(forceCalib = true)
             },
             onClearSentence = {
@@ -538,6 +556,13 @@ private fun LazarusRoot(
                         practice.onTelemetry(frame)
                     } else if (!sidebarExpandedRef.get()) {
                         val destination = activeDestinationRef.get()
+                        if (!recorderOpenRef.get() &&
+                            destination == AppDestination.WORD_MODE &&
+                            wordCameraActiveRef.get() &&
+                            runtime.controller.uiState.value.fsmState == LazarusFsmState.CALIBRATING
+                        ) {
+                            calibrationSession.onTelemetry(frame)
+                        }
                         val shouldRoute = recorderOpenRef.get() ||
                             destination == AppDestination.EMERGENCY ||
                             (destination == AppDestination.WORD_MODE && wordCameraActiveRef.get())
@@ -771,6 +796,30 @@ private fun LazarusRoot(
                         onStartCamera = { startWordCamera(forceCalib = false) },
                         onStopCamera = { stopWordCamera() },
                         onOpenSettings = { selectDestination(AppDestination.SETTINGS) },
+                        calibrationContent = {
+                            StepwiseCalibrationOverlay(
+                                state = calibrationState,
+                                onReady = calibrationSession::onReady,
+                                onNext = calibrationSession::onNext,
+                                onRedoStep = calibrationSession::onRedoStep,
+                                onRedoCalibration = calibrationSession::onRedoCalibration,
+                                onTestNext = calibrationSession::onTestNext,
+                                onDone = {
+                                    calibrationSession.onDone()?.let { profile ->
+                                        runtime.controller.onEvent(LazarusEvent.CalibrationCompleted(profile))
+                                        scope.launch(Dispatchers.IO) {
+                                            runCatching { runtime.onCalibrationCompleted() }
+                                                .onFailure { Log.w(TAG, "Failed to persist gaze calibration", it) }
+                                        }
+                                    }
+                                },
+                                onSkip = {
+                                    calibrationSession.onSkip()
+                                    runtime.controller.skipCalibration()
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        },
                     )
 
                     activeDestination == AppDestination.EMERGENCY -> EmergencyMenuScreen(

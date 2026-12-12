@@ -123,6 +123,7 @@ fun WordModeScreen(
     onStartCamera: () -> Unit = {},
     onStopCamera: () -> Unit = {},
     onOpenSettings: () -> Unit = onOpenRecorder,
+    calibrationContent: (@Composable () -> Unit)? = null,
 ) {
     val isGazeConfirming = uiState.fsmState == LazarusFsmState.GAZE_CONFIRMING
     val isCalibrating = uiState.fsmState == LazarusFsmState.CALIBRATING
@@ -200,13 +201,17 @@ fun WordModeScreen(
                     )
 
                     if (isCalibrating) {
-                        GazeCalibrationOverlay(
-                            step = uiState.calibrationStep,
-                            progress = uiState.calibrationProgress,
-                            faceDetected = uiState.faceDetected,
-                            onSkip = onSkipCalibration,
-                            modifier = Modifier.fillMaxSize(),
-                        )
+                        if (calibrationContent != null) {
+                            calibrationContent()
+                        } else {
+                            GazeCalibrationOverlay(
+                                step = uiState.calibrationStep,
+                                progress = uiState.calibrationProgress,
+                                faceDetected = uiState.faceDetected,
+                                onSkip = onSkipCalibration,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
                     } else {
                         val notSureVisible = uiState.notSureReason != null
 

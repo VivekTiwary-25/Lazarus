@@ -73,6 +73,7 @@ class LazarusStateController(
     private val speakingTimeoutMs: Long = SPEAKING_TIMEOUT_MS,
     private val calibrationStore: CalibrationProfileStore? = null,
     private val gazeLogger: GazeTelemetryLogger = GazeTelemetryLogger(),
+    private val autoCalibration: Boolean = true,
 ) {
     private val lock = Any()
     private val pendingEngineOps = ArrayDeque<suspend () -> Unit>()
@@ -188,6 +189,7 @@ class LazarusStateController(
 
         when (state.fsmState) {
             LazarusFsmState.CALIBRATING -> {
+                if (!autoCalibration) return
                 val progress = gazeSelector.feedCalibrationFrame(gaze)
                 gazeLogger.observeDiagnostic(
                     mode = "CALIB_${gazeSelector.currentCalibrationStep.name}",

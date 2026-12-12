@@ -1,5 +1,11 @@
 # Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 15:30 IST)
 
+### Branch `ui/calib-on-facelock` (off `fix/face-lock` `2e476f4` — Built & Preflight Verified, Not Installed Yet)
+- **What changed (7 `:app`-only files transplanted from `acb39b4`, zero `:core-*`/`OfflineTtsManager`/`ModeFrameRouter` changes):** Added `StepwiseCalibrationSession.kt`, `StepwiseCalibrationOverlay.kt`, and `StepwiseCalibrationTest.kt`; wired `autoCalibration = false`, visibility-gated tick/telemetry routing, clean reset on recalibrate/camera-start, and `WordModeScreen(..., calibrationContent)` onto `fix/face-lock`.
+- **Verification (JVM + APK only, not installed on any phone):** `358/358` Gradle unit tests PASS (`app: 210` incl. 14 `StepwiseCalibrationTest` + 27 `UiRedesignV2Test`, `core-gaze: 46`, `core-lm: 10`, `core-vision: 33` incl. 5 `PrimaryFaceLockTest`, `core-vsr: 59`; 0 failures/errors/skips), `6/6` `demo_preflight.py --repo-only --apk` PASS (models uncompressed). Staged APK: `%TEMP%\lazarus-ui-calib-on-facelock-debug.apk`.
+
+---
+
 ### Branch `fix/face-lock` (off `ui/redesign-v2-final` `1068a25` — Installed on RMX3392 & Verified)
 - **Root cause fixed (Round 2 judge demo log `%TEMP%\judge_round2.log`):**
   - `FaceLandmarkerEngine.kt` previously ran `.setNumFaces(1)` + `firstOrNull()`, so bystanders walking behind caused single-face ping-pong (`dyaw = 28°–57.5°` in `< 0.5 s`), cross-person velocity spikes (`peak = 0.94–1.77`), `21/54 (38.9%)` V-VAD discards, and repeated 15-frame warmup resets on 1-frame drops.
