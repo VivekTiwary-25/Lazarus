@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -73,6 +74,10 @@ data class VisionDebugSummary(
     val lastClipFrameCount: Int? = null,
     val lastClipPeakMotion: Float? = null,
 )
+
+/** Dark calm-teal idle viewfinder fill + subtle hairline (Concept 1), crisp on the Warm Linen page. */
+private val IdleViewfinderBackground = Color(0xFF0E2F2D)
+private val IdleViewfinderBorder = Color(0xFF1C4744)
 
 internal fun sosBarContentDescription(): String = "SOS Call nurse"
 
@@ -142,10 +147,24 @@ fun WordModeScreen(
                 .weight(1f)
                 .heightIn(min = 260.dp)
                 .clip(panelShape)
-                .background(if (liveCamera) LazarusColors.PrimaryText else LazarusColors.SolidPanel)
+                .background(
+                    when {
+                        !cameraActive -> IdleViewfinderBackground
+                        liveCamera -> LazarusColors.PrimaryText
+                        else -> LazarusColors.SolidPanel
+                    },
+                )
                 .border(
-                    width = if (liveCamera && isCapturingLips) 3.dp else 2.dp,
-                    color = if (liveCamera && isCapturingLips) LazarusColors.FocusRing else LazarusColors.Border,
+                    width = when {
+                        !cameraActive -> 1.dp
+                        liveCamera && isCapturingLips -> 3.dp
+                        else -> 2.dp
+                    },
+                    color = when {
+                        !cameraActive -> IdleViewfinderBorder
+                        liveCamera && isCapturingLips -> LazarusColors.FocusRing
+                        else -> LazarusColors.Border
+                    },
                     shape = panelShape,
                 ),
             contentAlignment = Alignment.Center,
