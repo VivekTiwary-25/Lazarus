@@ -3,7 +3,9 @@ package com.lazarus.app.ui.components
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -11,16 +13,25 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -30,9 +41,19 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lazarus.app.ui.theme.LazarusColors
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -216,22 +237,121 @@ fun LazarusGlassOverlay(
 }
 
 /**
- * Tactile soft-clay card with warm soft elevation, dual inset bevel rims
- * (`ClayHighlight` top-left + `ClayShadow` bottom-right), zero tonal elevation
- * (preserving audited WCAG AAA contrast pairs), and spring press-in/rebound
- * ONLY when [pressed] or actively touched (disabled when reduced motion is enabled).
+ * iPhone-grade frosted glass panel for the navigation sidebar rail / drawer.
+ *
+ * - API 31+ with a shared [hazeState]: real Haze GPU blur of whatever the parent registered
+ *   as `hazeSource` (never the live camera view).
+ * - API 31+ without a [hazeState]: blurs its own static warm-blob backdrop so it always
+ *   renders real glass.
+ * - API 28-30: clean warm frosted cream fallback.
+ *
+ * A luminous vertical specular sheen and a crisp diagonal highlight edge sit on top of
+ * the glass; [content] is drawn above both so text stays crisp.
+ */
+@Composable
+fun LazarusGlassSidebarSurface(
+    hazeState: HazeState?,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
+    blurRadius: Dp = 24.dp,
+    shadowElevation: Dp = 10.dp,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val glassEnabled = remember { supportsRealGlassBlur() }
+    val localHazeState = rememberHazeState()
+    val clampedRadius = blurRadius.coerceIn(16.dp, 28.dp)
+    val glassStyle = remember(clampedRadius) {
+        HazeStyle(
+            backgroundColor = LazarusColors.SolidPanel,
+            tint = HazeTint(Color(0xB8FFFBF2)),
+            blurRadius = clampedRadius,
+            noiseFactor = 0.03f,
+            fallbackTint = HazeTint(Color(0xF2FFFBF2)),
+        )
+    }
+    val specularBrush = remember {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.42f),
+            0.5f to Color.White.copy(alpha = 0.06f),
+            1f to LazarusColors.WarmBlobCream.copy(alpha = 0.14f),
+        )
+    }
+    val edgeBrush = remember {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.88f),
+            0.5f to Color.White.copy(alpha = 0.30f),
+            1f to LazarusColors.ClayShadow.copy(alpha = 0.18f),
+        )
+    }
+
+    Box(
+        modifier = modifier
+            .shadow(
+                elevation = shadowElevation,
+                shape = shape,
+                clip = false,
+                ambientColor = LazarusColors.ClayShadow.copy(alpha = 0.35f),
+                spotColor = LazarusColors.ClayShadow.copy(alpha = 0.40f),
+            )
+            .clip(shape),
+    ) {
+        when {
+            glassEnabled && hazeState != null -> {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .hazeEffect(state = hazeState, style = glassStyle),
+                )
+            }
+            glassEnabled -> {
+                WarmStaticBlobBackdrop(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .hazeSource(state = localHazeState),
+                )
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .hazeEffect(state = localHazeState, style = glassStyle),
+                )
+            }
+            else -> {
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(Color(0xF5FFFBF2)),
+                )
+            }
+        }
+        // Luminous specular sheen + crisp highlight edge (static, no animation).
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(specularBrush)
+                .border(width = 1.25.dp, brush = edgeBrush, shape = shape),
+        )
+        content()
+    }
+}
+
+/**
+ * Chunky tactile soft-clay card with warm ambient elevation, lush dual bevel rims
+ * (`ClayHighlight` top-left sheen + `ClayShadow` bottom-right cushion), zero tonal
+ * elevation (preserving audited WCAG AAA contrast pairs on the opaque fill), and a
+ * spring press-in ONLY when [pressed] or actively touched (instant when reduced motion
+ * is enabled). Pressing inverts the bevel so it reads as pushing into soft clay.
  */
 @Composable
 fun LazarusClayCard(
     modifier: Modifier = Modifier,
     containerColor: Color = LazarusColors.ClayCardDefault,
     contentColor: Color = LazarusColors.PrimaryText,
-    shape: RoundedCornerShape = RoundedCornerShape(18.dp),
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 22.dp,
+    shape: RoundedCornerShape = RoundedCornerShape(cornerRadius),
     border: BorderStroke? = BorderStroke(1.dp, LazarusColors.Border),
     pressed: Boolean = false,
     enabled: Boolean = true,
-    shadowElevation: Dp = 3.dp,
+    shadowElevation: Dp = 6.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -241,59 +361,78 @@ fun LazarusClayCard(
     val isPressed = enabled && (pressed || touchPressed)
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.96f else 1f,
-        animationSpec = spring(
-            dampingRatio = 0.55f,
-            stiffness = Spring.StiffnessMediumLow,
-        ),
+        targetValue = if (isPressed && !reducedMotion) 0.95f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = 0.55f,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
         label = "ClayPressScale",
     )
 
-    val resolvedShadow = when {
+    val targetShadow = when {
         !enabled -> 0.dp
-        isPressed -> 1.dp
+        isPressed -> 1.5.dp
         else -> shadowElevation
     }
+    val resolvedShadow by animateDpAsState(
+        targetValue = targetShadow,
+        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMedium),
+        label = "ClayPressShadow",
+    )
 
-    val scaledModifier = modifier.graphicsLayer {
-        scaleX = scale
-        scaleY = scale
-    }
+    // Warm-tinted soft clay shadow (ClayShadow instead of neutral black). The Surface below
+    // keeps tonalElevation = 0.dp so the audited opaque fill stays exact.
+    val clayModifier = modifier
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .shadow(
+            elevation = resolvedShadow,
+            shape = shape,
+            clip = false,
+            ambientColor = LazarusColors.ClayShadow.copy(alpha = 0.30f),
+            spotColor = LazarusColors.ClayShadow.copy(alpha = 0.38f),
+        )
 
     if (onClick != null) {
         Surface(
             onClick = onClick,
             enabled = enabled,
             interactionSource = interactionSource,
-            modifier = scaledModifier,
+            modifier = clayModifier,
             shape = shape,
             color = containerColor,
             contentColor = contentColor,
             border = border,
             tonalElevation = 0.dp,
-            shadowElevation = resolvedShadow,
+            shadowElevation = 0.dp,
         ) {
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .clayBevelRims(cornerRadius = cornerRadius),
+                    .clayBevelRims(cornerRadius = cornerRadius, isPressed = isPressed, enabled = enabled),
                 content = content,
             )
         }
     } else {
         Surface(
-            modifier = scaledModifier,
+            modifier = clayModifier,
             shape = shape,
             color = containerColor,
             contentColor = contentColor,
             border = border,
             tonalElevation = 0.dp,
-            shadowElevation = resolvedShadow,
+            shadowElevation = 0.dp,
         ) {
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .clayBevelRims(cornerRadius = cornerRadius),
+                    .clayBevelRims(cornerRadius = cornerRadius, isPressed = isPressed, enabled = enabled),
                 content = content,
             )
         }
@@ -301,32 +440,163 @@ fun LazarusClayCard(
 }
 
 /**
- * Draws cached dual-inset Option A clay bevel rims before child content so labels
- * and progress rings remain crisp above the opaque container fill.
+ * Chunky clay push-button built on [LazarusClayCard]. Disabled state uses opaque
+ * audited fills (`ClayCardDefault` / `SecondaryText` / `Border`), never alpha fading.
  */
-private fun Modifier.clayBevelRims(cornerRadius: Dp): Modifier = drawWithCache {
-    val light = LazarusColors.ClayHighlight.copy(alpha = 0.50f)
-    val shade = LazarusColors.ClayShadow.copy(alpha = 0.16f)
+@Composable
+fun LazarusClayButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    containerColor: Color = LazarusColors.ClaySpeakButton,
+    contentColor: Color = LazarusColors.SpeakLabel,
+    borderColor: Color = LazarusColors.FocusRing,
+    enabled: Boolean = true,
+    pressed: Boolean = false,
+    cornerRadius: Dp = 22.dp,
+    minHeight: Dp = 56.dp,
+    fontSize: TextUnit = 16.sp,
+    contentDescription: String? = null,
+) {
+    val resolvedContainer = if (enabled) containerColor else LazarusColors.ClayCardDefault
+    val resolvedContent = if (enabled) contentColor else LazarusColors.SecondaryText
+    val resolvedBorder = if (enabled) {
+        BorderStroke(1.5.dp, borderColor)
+    } else {
+        BorderStroke(1.dp, LazarusColors.Border)
+    }
+
+    LazarusClayCard(
+        modifier = modifier
+            .heightIn(min = minHeight)
+            .semantics {
+                if (contentDescription != null) this.contentDescription = contentDescription
+                role = Role.Button
+            },
+        containerColor = resolvedContainer,
+        contentColor = resolvedContent,
+        cornerRadius = cornerRadius,
+        shape = RoundedCornerShape(cornerRadius),
+        border = resolvedBorder,
+        pressed = pressed,
+        enabled = enabled,
+        shadowElevation = 6.dp,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = resolvedContent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                text = text,
+                color = resolvedContent,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/**
+ * Draws cached Option A clay bevels (outer 2dp rim, inner 2dp cushion rim, 8dp top sheen,
+ * 8dp bottom shade) BEFORE child content so labels stay crisp on the opaque fill.
+ * Pressed inverts the light direction; disabled is flatter and subtler.
+ */
+private fun Modifier.clayBevelRims(
+    cornerRadius: Dp,
+    isPressed: Boolean,
+    enabled: Boolean = true,
+): Modifier = drawWithCache {
+    val topTone: Color
+    val bottomTone: Color
+    val topSheen: Color
+    val bottomShade: Color
+    when {
+        !enabled -> {
+            topTone = LazarusColors.ClayHighlight.copy(alpha = 0.40f)
+            bottomTone = LazarusColors.ClayShadow.copy(alpha = 0.10f)
+            topSheen = LazarusColors.ClayHighlight.copy(alpha = 0.12f)
+            bottomShade = LazarusColors.ClayShadow.copy(alpha = 0.05f)
+        }
+        isPressed -> {
+            topTone = LazarusColors.ClayShadow.copy(alpha = 0.22f)
+            bottomTone = LazarusColors.ClayHighlight.copy(alpha = 0.35f)
+            topSheen = LazarusColors.ClayShadow.copy(alpha = 0.10f)
+            bottomShade = LazarusColors.ClayHighlight.copy(alpha = 0.18f)
+        }
+        else -> {
+            topTone = LazarusColors.ClayHighlight.copy(alpha = 0.72f)
+            bottomTone = LazarusColors.ClayShadow.copy(alpha = 0.24f)
+            topSheen = LazarusColors.ClayHighlight.copy(alpha = 0.30f)
+            bottomShade = LazarusColors.ClayShadow.copy(alpha = 0.14f)
+        }
+    }
+
+    val w = size.width
+    val h = size.height
+    val diagonalEnd = Offset(w, h)
+    // Fade each tone to its own zero-alpha variant (not Color.Transparent) to avoid grey banding.
     val outerBrush = Brush.linearGradient(
-        colors = listOf(light, shade),
+        0f to topTone,
+        0.55f to topTone.copy(alpha = 0f),
+        1f to topTone.copy(alpha = 0f),
         start = Offset.Zero,
-        end = Offset(size.width, size.height),
+        end = diagonalEnd,
     )
     val innerBrush = Brush.linearGradient(
-        colors = listOf(shade, light),
+        0f to bottomTone.copy(alpha = 0f),
+        0.45f to bottomTone.copy(alpha = 0f),
+        1f to bottomTone,
         start = Offset.Zero,
-        end = Offset(size.width, size.height),
+        end = diagonalEnd,
     )
-    val strokePx = 1.dp.toPx()
+    val sheenPx = minOf(8.dp.toPx(), h / 3f)
+    val topSheenBrush = Brush.verticalGradient(
+        colors = listOf(topSheen, topSheen.copy(alpha = 0f)),
+        startY = 0f,
+        endY = sheenPx,
+    )
+    val bottomShadeBrush = Brush.verticalGradient(
+        colors = listOf(bottomShade.copy(alpha = 0f), bottomShade),
+        startY = h - sheenPx,
+        endY = h,
+    )
+    val strokePx = 2.dp.toPx()
     val outerInset = strokePx / 2f
-    val innerInset = 2.dp.toPx() + strokePx / 2f
+    val innerInset = strokePx + strokePx / 2f
     val radiusPx = cornerRadius.toPx()
+
     onDrawWithContent {
-        if (size.width > innerInset * 2f && size.height > innerInset * 2f) {
+        if (w > innerInset * 2f && h > innerInset * 2f && sheenPx > 0f) {
+            drawRect(
+                brush = topSheenBrush,
+                topLeft = Offset.Zero,
+                size = Size(w, sheenPx),
+            )
+            drawRect(
+                brush = bottomShadeBrush,
+                topLeft = Offset(0f, h - sheenPx),
+                size = Size(w, sheenPx),
+            )
             drawRoundRect(
                 brush = outerBrush,
                 topLeft = Offset(outerInset, outerInset),
-                size = Size(size.width - 2f * outerInset, size.height - 2f * outerInset),
+                size = Size(w - 2f * outerInset, h - 2f * outerInset),
                 cornerRadius = CornerRadius(
                     (radiusPx - outerInset).coerceAtLeast(0f),
                     (radiusPx - outerInset).coerceAtLeast(0f),
@@ -336,7 +606,7 @@ private fun Modifier.clayBevelRims(cornerRadius: Dp): Modifier = drawWithCache {
             drawRoundRect(
                 brush = innerBrush,
                 topLeft = Offset(innerInset, innerInset),
-                size = Size(size.width - 2f * innerInset, size.height - 2f * innerInset),
+                size = Size(w - 2f * innerInset, h - 2f * innerInset),
                 cornerRadius = CornerRadius(
                     (radiusPx - innerInset).coerceAtLeast(0f),
                     (radiusPx - innerInset).coerceAtLeast(0f),
@@ -348,8 +618,12 @@ private fun Modifier.clayBevelRims(cornerRadius: Dp): Modifier = drawWithCache {
     }
 }
 
+/**
+ * Static (non-animated) warm linen backdrop with soft decorative teal/cream/sage blobs.
+ * Internal so calibration/sidebar surfaces in this package can reuse it.
+ */
 @Composable
-private fun WarmStaticBlobBackdrop(modifier: Modifier = Modifier) {
+internal fun WarmStaticBlobBackdrop(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         if (size.width <= 0f || size.height <= 0f) return@Canvas
         drawRect(
