@@ -309,7 +309,7 @@ private fun VisionPerformanceGroup(state: AnalyticsUiState) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ClayStatTile(
-                label = "Delegate & FPS",
+                label = "GPU / FPS",
                 value = analyticsFpsText(stats.fps),
                 caption = listOfNotNull(stats.delegate, resolution).joinToString(" · "),
                 icon = Icons.Rounded.Memory,
@@ -317,9 +317,9 @@ private fun VisionPerformanceGroup(state: AnalyticsUiState) {
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             ClayStatTile(
-                label = "Vision Latency",
+                label = "Vision ms",
                 value = if (hasVisionLatency) "${stats.medianLatencyMs} ms" else NO_VALUE,
-                caption = if (hasVisionLatency && stats.p90LatencyMs > 0L) "p90 ${stats.p90LatencyMs} ms" else "median per frame",
+                caption = if (hasVisionLatency && stats.p90LatencyMs > 0L) "p90 ${stats.p90LatencyMs} ms" else "median / frame",
                 icon = Icons.Rounded.Timer,
                 sparkline = history.visionLatencyMsHistory,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -332,17 +332,17 @@ private fun VisionPerformanceGroup(state: AnalyticsUiState) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             ClayStatTile(
-                label = "VSR Latency",
+                label = "VSR ms",
                 value = analyticsMsText(state.lastVsrLatencyMs),
-                caption = "last word prediction",
+                caption = "last prediction",
                 icon = Icons.Rounded.Insights,
                 sparkline = history.vsrLatencyMsHistory,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             ClayStatTile(
-                label = "Engine & Model",
+                label = "Engine",
                 value = analyticsEngineLabel(state.engineMode),
-                caption = "${state.vocabPreset.label} · ${state.pretrainedModelLabel}",
+                caption = "${state.vocabPreset.label} · ${state.pretrainedModelLabel.substringAfterLast('/')}",
                 icon = Icons.Rounded.Tune,
                 valueFontSize = 16.sp,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -463,39 +463,45 @@ private fun FaceTrackingGroup(state: AnalyticsUiState) {
 
 @Composable
 private fun TrackingChip(label: String, icon: ImageVector, tracked: Boolean, modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(16.dp)
     val bg = if (tracked) LazarusColors.StatusLockedBg else LazarusColors.SolidPanel
     val fg = if (tracked) LazarusColors.StatusLockedText else LazarusColors.SecondaryText
-    val status = if (tracked) "Locked" else "Searching"
-    Row(
+    val status = if (tracked) "Locked" else "Idle"
+    Column(
         modifier = modifier
             .clip(shape)
             .background(bg)
             .border(1.dp, if (tracked) LazarusColors.MintBorder else LazarusColors.Border, shape)
-            .padding(horizontal = 8.dp, vertical = 8.dp)
+            .padding(horizontal = 6.dp, vertical = 8.dp)
             .semantics(mergeDescendants = true) { contentDescription = "$label $status" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
-        Column {
-            Text(text = label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                Icon(
-                    imageVector = if (tracked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = null,
-                    tint = fg,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = status,
-                    color = fg,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+            Text(text = label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = if (tracked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = status,
+                color = fg,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
