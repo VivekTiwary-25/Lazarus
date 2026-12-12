@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,10 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Emergency
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,7 +36,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -250,48 +245,7 @@ fun WordModeScreen(
                                 )
                             }
                         }
-
-                        // Top-left: manual hold-to-mouth fallback (only while lip V-VAD is listening).
-                        if (uiState.fsmState.isLipVadEnabled && !notSureVisible && !showCandidates) {
-                            HoldToMouthButton(
-                                isCapturing = visionDebug.isCapturing,
-                                onManualHoldStart = onManualHoldStart,
-                                onManualHoldEnd = onManualHoldEnd,
-                                modifier = Modifier
-                                    .align(Alignment.TopStart)
-                                    .padding(10.dp),
-                            )
-                        }
-
-                        // Top-right: small unobtrusive Stop Camera button (tap-only; hidden while calibrating).
-                        if (!notSureVisible) {
-                            LazarusClayCard(
-                                onClick = onStopCamera,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                                    .size(44.dp)
-                                    .semantics {
-                                        contentDescription = "Stop camera"
-                                        role = Role.Button
-                                    },
-                                containerColor = LazarusColors.SolidPanel,
-                                contentColor = LazarusColors.PrimaryText,
-                                shape = RoundedCornerShape(14.dp),
-                                cornerRadius = 14.dp,
-                                border = BorderStroke(1.dp, LazarusColors.Border),
-                                shadowElevation = 4.dp,
-                            ) {
-                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.VideocamOff,
-                                        contentDescription = null,
-                                        tint = LazarusColors.PrimaryText,
-                                        modifier = Modifier.size(22.dp),
-                                    )
-                                }
-                            }
-                        }
+                        // No floating corner buttons: the live camera panel stays clean and unobstructed.
                     }
                 }
             }
@@ -309,22 +263,22 @@ fun WordModeScreen(
             onSpeakTap = onSpeakTap,
         )
 
-        // 3. Chunky rose clay SOS bar -> ONLY opens the Emergency Phrase Menu.
+        // 3. Plush borderless rose clay SOS bar -> ONLY opens the Emergency Phrase Menu.
         LazarusClayCard(
             onClick = onOpenSosMenu,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
+                .height(62.dp)
                 .semantics {
                     contentDescription = sosBarContentDescription()
                     role = Role.Button
                 },
-            shape = RoundedCornerShape(22.dp),
-            cornerRadius = 22.dp,
+            shape = RoundedCornerShape(28.dp),
+            cornerRadius = 28.dp,
             containerColor = LazarusColors.SosContainer,
             contentColor = LazarusColors.SosText,
-            border = BorderStroke(1.5.dp, LazarusColors.SosText.copy(alpha = 0.70f)),
-            shadowElevation = 5.dp,
+            border = null,
+            shadowElevation = 10.dp,
         ) {
             Row(
                 modifier = Modifier.fillMaxSize(),
@@ -341,7 +295,7 @@ fun WordModeScreen(
                 Text(
                     text = "SOS · Call nurse",
                     color = LazarusColors.SosText,
-                    fontSize = 18.sp,
+                    fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false,
@@ -447,48 +401,6 @@ private fun CameraStatusPill(
                 maxLines = 2,
             )
         }
-    }
-}
-
-/** Press-and-hold manual mouthing fallback for when automatic lip V-VAD misses a word. */
-@Composable
-private fun HoldToMouthButton(
-    isCapturing: Boolean,
-    onManualHoldStart: () -> Unit,
-    onManualHoldEnd: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier = modifier
-            .size(44.dp)
-            .clip(shape)
-            .background(if (isCapturing) LazarusColors.ClaySpeakButton else LazarusColors.SolidPanel)
-            .border(1.dp, if (isCapturing) LazarusColors.FocusRing else LazarusColors.Border, shape)
-            .semantics {
-                contentDescription = holdToMouthContentDescription(isCapturing)
-                role = Role.Button
-            }
-            .pointerInput(onManualHoldStart, onManualHoldEnd) {
-                detectTapGestures(
-                    onPress = {
-                        onManualHoldStart()
-                        try {
-                            tryAwaitRelease()
-                        } finally {
-                            onManualHoldEnd()
-                        }
-                    },
-                )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = if (isCapturing) Icons.Rounded.RecordVoiceOver else Icons.Rounded.TouchApp,
-            contentDescription = null,
-            tint = if (isCapturing) LazarusColors.SpeakLabel else LazarusColors.PrimaryText,
-            modifier = Modifier.size(22.dp),
-        )
     }
 }
 
