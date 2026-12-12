@@ -236,7 +236,7 @@ fun HeroTop3CandidateRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             HeroCandidateSlots.forEachIndexed { slot, (candidateIndex, zone) ->
                 val candidate = orderedCandidates[slot]
@@ -261,7 +261,7 @@ fun HeroTop3CandidateRow(
                     enabled = candidate != null,
                     pressed = isConfirmPulsing,
                     modifier = Modifier
-                        .weight(if (isCenter) 1.14f else 1f)
+                        .weight(if (isCenter) 1.15f else 1f)
                         .fillMaxHeight(),
                     shape = RoundedCornerShape(22.dp),
                     cornerRadius = 22.dp,
@@ -274,42 +274,38 @@ fun HeroTop3CandidateRow(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 124.dp)
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                            .heightIn(min = 126.dp)
+                            .padding(horizontal = 6.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
                     ) {
-                        // Rank caption + reserved dwell-ring slot (fixed height -> no layout jump).
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 34.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = "Top-${candidateIndex + 1}",
-                                color = LazarusColors.SecondaryText,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.padding(start = 4.dp),
-                            )
-                            if (candidate != null && active && gazeState.dwellProgress > 0f) {
-                                HeroDwellRing(gazeState.dwellProgress, "Confirm ${candidate.text}")
-                            }
-                        }
+                        Text(
+                            text = "Top-${candidateIndex + 1}",
+                            color = LazarusColors.SecondaryText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
                         Text(
                             text = candidate?.text ?: "—",
                             color = if (candidate != null) LazarusColors.PrimaryText else LazarusColors.SecondaryText,
-                            fontSize = if (isCenter) 22.sp else 19.sp,
-                            lineHeight = if (isCenter) 26.sp else 23.sp,
+                            fontSize = if (isCenter) 20.sp else 17.sp,
+                            lineHeight = if (isCenter) 24.sp else 21.sp,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        // Reserved circular dwell-ring slot below the word (zero horizontal collision, no layout jump).
+                        Box(
+                            modifier = Modifier.size(32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (candidate != null && active && gazeState.dwellProgress > 0f) {
+                                HeroDwellRing(gazeState.dwellProgress, "Confirm ${candidate.text}", ringSize = 32.dp)
+                            }
+                        }
                         // Centre Re-Arm Rule cue stays visible whenever the user looks at Centre.
                         if (candidate != null && isCenter && active) {
                             if (!gazeState.centerArmed) {
