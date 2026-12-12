@@ -17,6 +17,7 @@ import com.lazarus.contracts.LazarusUiState
 import com.lazarus.contracts.SupportedLocale
 import com.lazarus.contracts.VsrEngineMode
 import com.lazarus.contracts.VsrPredictionResult
+import com.lazarus.contracts.WordCandidate
 import com.lazarus.contracts.WordVsrEngine
 import com.lazarus.gaze.GazeSelectorImpl
 import kotlinx.coroutines.CancellationException
@@ -30,6 +31,19 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/**
+ * Immutable telemetry snapshot of the most recent real VSR prediction and its OOV gate decision.
+ * Defaults represent "nothing has happened yet"; `null` fields mean "not measured" (never fabricated).
+ */
+data class LastPredictionAnalytics(
+    val top3: List<WordCandidate> = emptyList(),
+    val gateDecision: String = "No predictions yet",
+    val accepted: Boolean? = null,
+    val maxSimilarity: Float? = null,
+    val latencyMs: Long? = null,
+    val timestampMs: Long = 0L,
+)
 
 /**
  * Pure-Kotlin Lazarus finite state machine + safety orchestration (host-JVM testable).
@@ -79,6 +93,13 @@ class LazarusStateController(
      * `null` until a real prediction arrives; never fabricated (engine-failure fallbacks don't count).
      */
     val lastPredictionLatencyMs: StateFlow<Long?> = _lastPredictionLatencyMs.asStateFlow()
+
+    private val _lastPredictionAnalytics = MutableStateFlow(LastPredictionAnalytics())
+    /**
+     * Read-only telemetry snapshot of the most recent prediction and its OOV gate decision, for the
+     * Analytics screen. Observational only: it never drives FSM transitions, learning or speech.
+     */
+    val lastPredictionAnalytics: StateFlow<LastPredictionAnalytics> = _lastPredictionAnalytics.asStateFlow()
 
     private val _isGazeCalibrated = MutableStateFlow(false)
     /** True only after a saved profile was loaded or a valid calibration completed; false after skip. */
@@ -387,9 +408,25 @@ class LazarusStateController(
             is VsrPredictionResult.Candidates -> {
                 val top3 = result.top3.take(3)
                 if (top3.isEmpty()) {
+                    _lastPredictionAnalytics.value = LastPredictionAnalytics(
+                        top3 = emptyList(),
+                        gateDecision = "REJECTED · NO_CANDIDATES",
+                        accepted = false,
+                        maxSimilarity = null,
+                        latencyMs = if (recordLatency) result.latencyMs else null,
+                        timestampMs = System.currentTimeMillis(),
+                    )
                     showNotSure("NO_CANDIDATES")
                     return
                 }
+                _lastPredictionAnalytics.value = LastPredictionAnalytics(
+                    top3 = top3,
+                    gateDecision = "ACCEPTED",
+                    accepted = true,
+                    maxSimilarity = top3.firstOrNull()?.visualSimilarity,
+                    latencyMs = if (recordLatency) result.latencyMs else null,
+                    timestampMs = System.currentTimeMillis(),
+                )
                 pendingPrediction = result
                 // Centre Re-Arm Rule: fresh dwell on every entry into GAZE_CONFIRMING.
                 gazeSelector.resetDwell()
@@ -404,7 +441,18 @@ class LazarusStateController(
                     )
                 }
             }
-            is VsrPredictionResult.NotSure -> showNotSure(result.reason)
+            is VsrPredictionResult.NotSure -> {
+                _lastPredictionAnalytics.value = LastPredictionAnalytics(
+                    top3 = emptyList(),
+                    gateDecision = "REJECTED · ${result.reason}",
+                    accepted = false,
+                    // Engine-failure fallbacks measured nothing: never surface their placeholder values.
+                    maxSimilarity = if (recordLatency) result.maxSimilarity else null,
+                    latencyMs = if (recordLatency) result.latencyMs else null,
+                    timestampMs = System.currentTimeMillis(),
+                )
+                showNotSure(result.reason)
+            }
         }
     }
 
@@ -656,6 +704,7 @@ class LazarusViewModel(
     val speakChipGazeProgress: StateFlow<Float> get() = controller.speakChipGazeProgress
     val lastPredictionLatencyMs: StateFlow<Long?> get() = controller.lastPredictionLatencyMs
     val isGazeCalibrated: StateFlow<Boolean> get() = controller.isGazeCalibrated
+    val lastPredictionAnalytics: StateFlow<LastPredictionAnalytics> get() = controller.lastPredictionAnalytics
 
     fun onTelemetry(frame: FrameTelemetry) = controller.onTelemetry(frame)
     fun onEvent(event: LazarusEvent) = controller.onEvent(event)
