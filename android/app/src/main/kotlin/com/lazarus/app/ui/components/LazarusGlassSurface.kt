@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -237,50 +239,62 @@ fun LazarusGlassOverlay(
 }
 
 /**
- * iPhone-grade frosted glass panel for the navigation sidebar rail / drawer.
+ * Floating Liquid Glass panel (modeled on iOS 26 Liquid Glass optics) for the navigation
+ * sidebar drawer, the sidebar toggle button, and the legacy rail.
  *
- * - API 31+ with a shared [hazeState]: real Haze GPU blur of whatever the parent registered
- *   as `hazeSource` (never the live camera view).
- * - API 31+ without a [hazeState]: blurs its own static warm-blob backdrop so it always
- *   renders real glass.
- * - API 28-30: clean warm frosted cream fallback.
+ * Optical stack (bottom -> top, all static, zero looping motion):
+ * 1. Soft floating elevation shadow drawn before clipping.
+ * 2. High-clarity backdrop:
+ *    - API 31+ with a shared [hazeState]: real Haze GPU blur of whatever the parent registered
+ *      as `hazeSource` (never the live camera view), with only a ~27% warm tint so the real
+ *      colors underneath shine through.
+ *    - API 31+ without a [hazeState]: blurs its own static warm-blob backdrop.
+ *    - API 28-30: clean warm high-opacity cream fallback.
+ * 3. Convex lens sheen: top crescent highlight + faint bottom caustic bounce, crystal-clear
+ *    middle so the blur stays unobstructed.
+ * 4. Fresnel rim: outer contrast hairline + inner luminous specular rim (bright top-left,
+ *    refractive teal bounce bottom-right).
  *
- * A luminous vertical specular sheen and a crisp diagonal highlight edge sit on top of
- * the glass; [content] is drawn above both so text stays crisp.
+ * [content] is drawn above everything so text stays crisp.
  */
 @Composable
 fun LazarusGlassSidebarSurface(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(topEnd = 28.dp, bottomEnd = 28.dp),
-    blurRadius: Dp = 24.dp,
-    shadowElevation: Dp = 10.dp,
+    shape: Shape = RoundedCornerShape(34.dp),
+    blurRadius: Dp = 20.dp,
+    shadowElevation: Dp = 18.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glassEnabled = remember { supportsRealGlassBlur() }
     val localHazeState = rememberHazeState()
-    val clampedRadius = blurRadius.coerceIn(16.dp, 28.dp)
+    val clampedRadius = blurRadius.coerceIn(14.dp, 26.dp)
     val glassStyle = remember(clampedRadius) {
         HazeStyle(
-            backgroundColor = LazarusColors.SolidPanel,
-            tint = HazeTint(Color(0xB8FFFBF2)),
+            backgroundColor = Color.Transparent,
+            tint = HazeTint(Color(0x46FFFDF9)),
             blurRadius = clampedRadius,
-            noiseFactor = 0.03f,
-            fallbackTint = HazeTint(Color(0xF2FFFBF2)),
+            noiseFactor = 0.015f,
+            fallbackTint = HazeTint(Color(0xEBFFFBF2)),
         )
     }
-    val specularBrush = remember {
+    // Fades use White @ 0 (not Color.Transparent, which is black @ 0) to avoid grey banding.
+    val lensSheenBrush = remember {
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.42f),
-            0.5f to Color.White.copy(alpha = 0.06f),
-            1f to LazarusColors.WarmBlobCream.copy(alpha = 0.14f),
+            0f to Color.White.copy(alpha = 0.38f),
+            0.15f to Color.White.copy(alpha = 0.06f),
+            0.50f to Color.White.copy(alpha = 0f),
+            0.86f to Color.White.copy(alpha = 0f),
+            1f to Color.White.copy(alpha = 0.22f),
         )
     }
-    val edgeBrush = remember {
+    val hairlineColor = remember { LazarusColors.ClayShadow.copy(alpha = 0.14f) }
+    val fresnelRimBrush = remember {
         Brush.linearGradient(
-            0f to Color.White.copy(alpha = 0.88f),
-            0.5f to Color.White.copy(alpha = 0.30f),
-            1f to LazarusColors.ClayShadow.copy(alpha = 0.18f),
+            0f to Color.White.copy(alpha = 0.96f),
+            0.32f to Color.White.copy(alpha = 0.30f),
+            0.68f to LazarusColors.WarmBlobTeal.copy(alpha = 0.34f),
+            1f to Color.White.copy(alpha = 0.78f),
         )
     }
 
@@ -290,8 +304,8 @@ fun LazarusGlassSidebarSurface(
                 elevation = shadowElevation,
                 shape = shape,
                 clip = false,
-                ambientColor = LazarusColors.ClayShadow.copy(alpha = 0.35f),
-                spotColor = LazarusColors.ClayShadow.copy(alpha = 0.40f),
+                ambientColor = LazarusColors.ClayShadow.copy(alpha = 0.18f),
+                spotColor = LazarusColors.ClayShadow.copy(alpha = 0.26f),
             )
             .clip(shape),
     ) {
@@ -316,42 +330,51 @@ fun LazarusGlassSidebarSurface(
                 )
             }
             else -> {
+                // API 28-30: no RenderEffect blur, so a clean warm high-opacity cream panel.
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .background(Color(0xF5FFFBF2)),
+                        .background(Color(0xF0FFFBF2)),
                 )
             }
         }
-        // Luminous specular sheen + crisp highlight edge (static, no animation).
+        // Convex lens sheen + outer contrast hairline + inner Fresnel specular rim (static).
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .background(specularBrush)
-                .border(width = 1.25.dp, brush = edgeBrush, shape = shape),
+                .background(lensSheenBrush)
+                .border(width = 0.75.dp, color = hairlineColor, shape = shape)
+                .padding(0.75.dp)
+                .border(width = 1.5.dp, brush = fresnelRimBrush, shape = shape),
         )
         content()
     }
 }
 
 /**
- * Chunky tactile soft-clay card with warm ambient elevation, lush dual bevel rims
- * (`ClayHighlight` top-left sheen + `ClayShadow` bottom-right cushion), zero tonal
- * elevation (preserving audited WCAG AAA contrast pairs on the opaque fill), and a
- * spring press-in ONLY when [pressed] or actively touched (instant when reduced motion
- * is enabled). Pressing inverts the bevel so it reads as pushing into soft clay.
+ * Puffy, pillowy matte-3D soft-clay card.
+ *
+ * - Opaque audited [containerColor] with `tonalElevation = 0.dp`, so WCAG AAA text contrast
+ *   at the center of the card stays exact (shading only lives in the edge bands).
+ * - Hue-matched shading derived from [containerColor] luminance: rose clay shades into deep
+ *   berry-rose, teal clay into deep pine-teal, cream clay into warm oat-sand (never flat grey).
+ * - Thick soft top/left pillow highlights, deep bottom/right clay cushion shadows, a glossy
+ *   inner specular bevel, and a warm diffused outer drop shadow. No wireframe border by default.
+ * - Squishy press-in ONLY when [pressed] or actively touched: spring scale to 0.95 (instant
+ *   when reduced motion is enabled), shadow drops, and the pillow gradients invert.
+ * - Disabled keeps a gentle matte soft-clay pillow instead of a flat rectangle.
  */
 @Composable
 fun LazarusClayCard(
     modifier: Modifier = Modifier,
     containerColor: Color = LazarusColors.ClayCardDefault,
     contentColor: Color = LazarusColors.PrimaryText,
-    cornerRadius: Dp = 22.dp,
+    cornerRadius: Dp = 26.dp,
     shape: RoundedCornerShape = RoundedCornerShape(cornerRadius),
-    border: BorderStroke? = BorderStroke(1.dp, LazarusColors.Border),
+    border: BorderStroke? = null,
     pressed: Boolean = false,
     enabled: Boolean = true,
-    shadowElevation: Dp = 6.dp,
+    shadowElevation: Dp = 9.dp,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -359,9 +382,11 @@ fun LazarusClayCard(
     val interactionSource = remember { MutableInteractionSource() }
     val touchPressed by interactionSource.collectIsPressedAsState()
     val isPressed = enabled && (pressed || touchPressed)
+    // Hue-matched shade (luminance-adaptive) for the warm diffused outer drop shadow.
+    val deepClayShade = remember(containerColor) { deepClayShadeOf(containerColor) }
 
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && !reducedMotion) 0.95f else 1f,
+        targetValue = if (isPressed) 0.95f else 1f,
         animationSpec = if (reducedMotion) {
             snap()
         } else {
@@ -374,7 +399,7 @@ fun LazarusClayCard(
     )
 
     val targetShadow = when {
-        !enabled -> 0.dp
+        !enabled -> 2.dp
         isPressed -> 1.5.dp
         else -> shadowElevation
     }
@@ -384,8 +409,8 @@ fun LazarusClayCard(
         label = "ClayPressShadow",
     )
 
-    // Warm-tinted soft clay shadow (ClayShadow instead of neutral black). The Surface below
-    // keeps tonalElevation = 0.dp so the audited opaque fill stays exact.
+    // Warm diffused hue-matched drop shadow (deep clay shade instead of neutral black). The
+    // Surface below keeps tonalElevation = 0.dp so the audited opaque fill stays exact.
     val clayModifier = modifier
         .graphicsLayer {
             scaleX = scale
@@ -395,8 +420,8 @@ fun LazarusClayCard(
             elevation = resolvedShadow,
             shape = shape,
             clip = false,
-            ambientColor = LazarusColors.ClayShadow.copy(alpha = 0.30f),
-            spotColor = LazarusColors.ClayShadow.copy(alpha = 0.38f),
+            ambientColor = deepClayShade.copy(alpha = 0.34f),
+            spotColor = deepClayShade.copy(alpha = 0.48f),
         )
 
     if (onClick != null) {
@@ -415,7 +440,12 @@ fun LazarusClayCard(
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .clayBevelRims(cornerRadius = cornerRadius, isPressed = isPressed, enabled = enabled),
+                    .clayPillowShading(
+                        cornerRadius = cornerRadius,
+                        containerColor = containerColor,
+                        isPressed = isPressed,
+                        enabled = enabled,
+                    ),
                 content = content,
             )
         }
@@ -432,7 +462,12 @@ fun LazarusClayCard(
             Box(
                 modifier = Modifier
                     .clip(shape)
-                    .clayBevelRims(cornerRadius = cornerRadius, isPressed = isPressed, enabled = enabled),
+                    .clayPillowShading(
+                        cornerRadius = cornerRadius,
+                        containerColor = containerColor,
+                        isPressed = isPressed,
+                        enabled = enabled,
+                    ),
                 content = content,
             )
         }
@@ -440,8 +475,10 @@ fun LazarusClayCard(
 }
 
 /**
- * Chunky clay push-button built on [LazarusClayCard]. Disabled state uses opaque
- * audited fills (`ClayCardDefault` / `SecondaryText` / `Border`), never alpha fading.
+ * Puffy clay push-button built on [LazarusClayCard]. Borderless by default (the pillow
+ * shading carries the edge); pass a non-transparent [borderColor] to opt into a 1.5.dp rim.
+ * Disabled state uses opaque audited fills (`ClayCardDefault` / `SecondaryText`), never alpha
+ * fading, and keeps a soft matte clay pillow.
  */
 @Composable
 fun LazarusClayButton(
@@ -451,21 +488,17 @@ fun LazarusClayButton(
     icon: ImageVector? = null,
     containerColor: Color = LazarusColors.ClaySpeakButton,
     contentColor: Color = LazarusColors.SpeakLabel,
-    borderColor: Color = LazarusColors.FocusRing,
+    borderColor: Color = Color.Transparent,
     enabled: Boolean = true,
     pressed: Boolean = false,
-    cornerRadius: Dp = 22.dp,
-    minHeight: Dp = 56.dp,
-    fontSize: TextUnit = 16.sp,
+    cornerRadius: Dp = 28.dp,
+    minHeight: Dp = 60.dp,
+    fontSize: TextUnit = 17.sp,
     contentDescription: String? = null,
 ) {
     val resolvedContainer = if (enabled) containerColor else LazarusColors.ClayCardDefault
     val resolvedContent = if (enabled) contentColor else LazarusColors.SecondaryText
-    val resolvedBorder = if (enabled) {
-        BorderStroke(1.5.dp, borderColor)
-    } else {
-        BorderStroke(1.dp, LazarusColors.Border)
-    }
+    val resolvedBorder = if (enabled) borderColor else Color.Transparent
 
     LazarusClayCard(
         modifier = modifier
@@ -478,10 +511,10 @@ fun LazarusClayButton(
         contentColor = resolvedContent,
         cornerRadius = cornerRadius,
         shape = RoundedCornerShape(cornerRadius),
-        border = resolvedBorder,
+        border = if (resolvedBorder.alpha > 0f) BorderStroke(1.5.dp, resolvedBorder) else null,
         pressed = pressed,
         enabled = enabled,
-        shadowElevation = 6.dp,
+        shadowElevation = if (enabled) 10.dp else 2.dp,
         onClick = onClick,
     ) {
         Row(
@@ -512,105 +545,118 @@ fun LazarusClayButton(
     }
 }
 
+/** True for deep clay fills (e.g. `ClaySpeakButton` teal) that need white-based highlights. */
+private fun isDarkClay(containerColor: Color): Boolean = containerColor.luminance() < 0.25f
+
 /**
- * Draws cached Option A clay bevels (outer 2dp rim, inner 2dp cushion rim, 8dp top sheen,
- * 8dp bottom shade) BEFORE child content so labels stay crisp on the opaque fill.
- * Pressed inverts the light direction; disabled is flatter and subtler.
+ * Hue-matched deep clay shade: rose -> deep berry-rose, teal -> deep pine-teal,
+ * cream -> warm oat-sand. Never a muddy flat grey.
  */
-private fun Modifier.clayBevelRims(
+private fun deepClayShadeOf(containerColor: Color): Color =
+    lerp(containerColor, Color.Black, if (isDarkClay(containerColor)) 0.55f else 0.34f)
+
+/**
+ * Draws cached puffy clay pillow shading BEFORE child content so labels sit cleanly above it
+ * on the opaque fill: soft top + left pillow highlight bands, deep bottom + right clay cushion
+ * bands, and a glossy 2.dp inner specular bevel (inset 1.dp). Pressed inverts the pillow so it
+ * squishes inward; disabled keeps a gentler matte pillow.
+ */
+private fun Modifier.clayPillowShading(
     cornerRadius: Dp,
+    containerColor: Color,
     isPressed: Boolean,
     enabled: Boolean = true,
 ): Modifier = drawWithCache {
-    val topTone: Color
-    val bottomTone: Color
-    val topSheen: Color
-    val bottomShade: Color
+    val darkClay = isDarkClay(containerColor)
+    val deepClayShade = deepClayShadeOf(containerColor)
+    val clayGlow = if (darkClay) Color.White else LazarusColors.ClayHighlight
+
+    val topTint: Color
+    val leftTint: Color
+    val bottomTint: Color
+    val rightTint: Color
+    val bevelStart: Color
+    val bevelEnd: Color
     when {
         !enabled -> {
-            topTone = LazarusColors.ClayHighlight.copy(alpha = 0.40f)
-            bottomTone = LazarusColors.ClayShadow.copy(alpha = 0.10f)
-            topSheen = LazarusColors.ClayHighlight.copy(alpha = 0.12f)
-            bottomShade = LazarusColors.ClayShadow.copy(alpha = 0.05f)
+            topTint = clayGlow.copy(alpha = 0.35f)
+            leftTint = clayGlow.copy(alpha = 0.20f)
+            bottomTint = deepClayShade.copy(alpha = 0.16f)
+            rightTint = deepClayShade.copy(alpha = 0.10f)
+            bevelStart = clayGlow.copy(alpha = 0.50f)
+            bevelEnd = deepClayShade.copy(alpha = 0.14f)
         }
         isPressed -> {
-            topTone = LazarusColors.ClayShadow.copy(alpha = 0.22f)
-            bottomTone = LazarusColors.ClayHighlight.copy(alpha = 0.35f)
-            topSheen = LazarusColors.ClayShadow.copy(alpha = 0.10f)
-            bottomShade = LazarusColors.ClayHighlight.copy(alpha = 0.18f)
+            topTint = deepClayShade.copy(alpha = 0.28f)
+            leftTint = deepClayShade.copy(alpha = 0.14f)
+            bottomTint = clayGlow.copy(alpha = 0.22f)
+            rightTint = clayGlow.copy(alpha = 0.12f)
+            bevelStart = deepClayShade.copy(alpha = 0.30f)
+            bevelEnd = clayGlow.copy(alpha = 0.40f)
         }
         else -> {
-            topTone = LazarusColors.ClayHighlight.copy(alpha = 0.72f)
-            bottomTone = LazarusColors.ClayShadow.copy(alpha = 0.24f)
-            topSheen = LazarusColors.ClayHighlight.copy(alpha = 0.30f)
-            bottomShade = LazarusColors.ClayShadow.copy(alpha = 0.14f)
+            topTint = clayGlow.copy(alpha = if (darkClay) 0.22f else 0.62f)
+            leftTint = clayGlow.copy(alpha = if (darkClay) 0.12f else 0.36f)
+            bottomTint = deepClayShade.copy(alpha = if (darkClay) 0.52f else 0.32f)
+            rightTint = deepClayShade.copy(alpha = if (darkClay) 0.30f else 0.20f)
+            bevelStart = clayGlow.copy(alpha = if (darkClay) 0.38f else 0.88f)
+            bevelEnd = deepClayShade.copy(alpha = if (darkClay) 0.45f else 0.28f)
         }
     }
 
     val w = size.width
     val h = size.height
-    val diagonalEnd = Offset(w, h)
-    // Fade each tone to its own zero-alpha variant (not Color.Transparent) to avoid grey banding.
-    val outerBrush = Brush.linearGradient(
-        0f to topTone,
-        0.55f to topTone.copy(alpha = 0f),
-        1f to topTone.copy(alpha = 0f),
-        start = Offset.Zero,
-        end = diagonalEnd,
-    )
-    val innerBrush = Brush.linearGradient(
-        0f to bottomTone.copy(alpha = 0f),
-        0.45f to bottomTone.copy(alpha = 0f),
-        1f to bottomTone,
-        start = Offset.Zero,
-        end = diagonalEnd,
-    )
-    val sheenPx = minOf(8.dp.toPx(), h / 3f)
-    val topSheenBrush = Brush.verticalGradient(
-        colors = listOf(topSheen, topSheen.copy(alpha = 0f)),
+    val topH = h * 0.30f
+    val leftW = w * 0.18f
+    val bottomH = h * 0.34f
+    val rightW = w * 0.18f
+
+    // Each tone fades to its own zero-alpha variant (not Color.Transparent) to avoid grey banding.
+    val topBrush = Brush.verticalGradient(
+        colors = listOf(topTint, topTint.copy(alpha = 0f)),
         startY = 0f,
-        endY = sheenPx,
+        endY = topH,
     )
-    val bottomShadeBrush = Brush.verticalGradient(
-        colors = listOf(bottomShade.copy(alpha = 0f), bottomShade),
-        startY = h - sheenPx,
+    val leftBrush = Brush.horizontalGradient(
+        colors = listOf(leftTint, leftTint.copy(alpha = 0f)),
+        startX = 0f,
+        endX = leftW,
+    )
+    val bottomBrush = Brush.verticalGradient(
+        colors = listOf(bottomTint.copy(alpha = 0f), bottomTint),
+        startY = h - bottomH,
         endY = h,
     )
+    val rightBrush = Brush.horizontalGradient(
+        colors = listOf(rightTint.copy(alpha = 0f), rightTint),
+        startX = w - rightW,
+        endX = w,
+    )
+    val bevelBrush = Brush.linearGradient(
+        0f to bevelStart,
+        0.48f to bevelStart.copy(alpha = 0f),
+        0.52f to bevelEnd.copy(alpha = 0f),
+        1f to bevelEnd,
+        start = Offset.Zero,
+        end = Offset(w, h),
+    )
     val strokePx = 2.dp.toPx()
-    val outerInset = strokePx / 2f
-    val innerInset = strokePx + strokePx / 2f
-    val radiusPx = cornerRadius.toPx()
+    // Stroke outer edge sits 1.dp inside the card edge, so its centerline is inset 1.dp + stroke/2.
+    val bevelInset = 1.dp.toPx() + strokePx / 2f
+    val bevelRadius = (cornerRadius.toPx() - bevelInset).coerceAtLeast(0f)
+    val canDraw = w > bevelInset * 2f && h > bevelInset * 2f
 
     onDrawWithContent {
-        if (w > innerInset * 2f && h > innerInset * 2f && sheenPx > 0f) {
-            drawRect(
-                brush = topSheenBrush,
-                topLeft = Offset.Zero,
-                size = Size(w, sheenPx),
-            )
-            drawRect(
-                brush = bottomShadeBrush,
-                topLeft = Offset(0f, h - sheenPx),
-                size = Size(w, sheenPx),
-            )
+        if (canDraw) {
+            drawRect(brush = topBrush, topLeft = Offset.Zero, size = Size(w, topH))
+            drawRect(brush = leftBrush, topLeft = Offset.Zero, size = Size(leftW, h))
+            drawRect(brush = bottomBrush, topLeft = Offset(0f, h - bottomH), size = Size(w, bottomH))
+            drawRect(brush = rightBrush, topLeft = Offset(w - rightW, 0f), size = Size(rightW, h))
             drawRoundRect(
-                brush = outerBrush,
-                topLeft = Offset(outerInset, outerInset),
-                size = Size(w - 2f * outerInset, h - 2f * outerInset),
-                cornerRadius = CornerRadius(
-                    (radiusPx - outerInset).coerceAtLeast(0f),
-                    (radiusPx - outerInset).coerceAtLeast(0f),
-                ),
-                style = Stroke(width = strokePx),
-            )
-            drawRoundRect(
-                brush = innerBrush,
-                topLeft = Offset(innerInset, innerInset),
-                size = Size(w - 2f * innerInset, h - 2f * innerInset),
-                cornerRadius = CornerRadius(
-                    (radiusPx - innerInset).coerceAtLeast(0f),
-                    (radiusPx - innerInset).coerceAtLeast(0f),
-                ),
+                brush = bevelBrush,
+                topLeft = Offset(bevelInset, bevelInset),
+                size = Size(w - 2f * bevelInset, h - 2f * bevelInset),
+                cornerRadius = CornerRadius(bevelRadius, bevelRadius),
                 style = Stroke(width = strokePx),
             )
         }
