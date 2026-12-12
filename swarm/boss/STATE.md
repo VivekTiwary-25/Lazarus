@@ -105,13 +105,15 @@ Gradle `9.6.0` (JDK 25) · AGP `9.4.0` · Kotlin `2.2.10` · `compileSdk 37 (37.
 
 <!-- SWARM_AUTO_SNAPSHOT -->
 ## Live Swarm Snapshot (auto-updated on boss switch)
-- **Epoch:** 51
-- **Current boss:** `vivek-pc/neon` (switched from `utkarsh-pc/utkarsh-neon` at 2026-12-12 12:08:45)
-- **Reason:** manual switch via swarm boss
+- **Epoch:** 52
+- **Current boss:** `utkarsh-pc/utkarsh-neon` (switched from `vivek-pc/neon` at 2026-12-12 20:13:13)
+- **Reason:** boss PC vivek-pc down (2m ago)
 - **Backup order:** vivek-pc/neon, utkarsh-pc/utkarsh-neon, utkarsh-pc/claude
 
-### Waiting for Review (0)
-- (none)
+### Waiting for Review (3)
+- `t261212-1214-6663` (vivek-pc/codex-sol): Rebase ui/redesign-v2 onto fix/live-word-mode-vvad-oov
+- `t261212-1405-9c8b` (vivek-pc/codex-sol): Rebase ui/redesign-v2-on-fix onto 3ce67ab with models
+- `t261212-1517-3c43` (vivek-pc/codex-sol): Step-by-step gaze calibration UI on ui/calib-stepwise
 
 ### Queued / Running (0)
 - (none)
