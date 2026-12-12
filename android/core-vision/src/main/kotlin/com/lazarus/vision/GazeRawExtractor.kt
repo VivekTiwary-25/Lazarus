@@ -25,9 +25,12 @@ object GazeRawExtractor {
     ): GazeRawFrame? {
         if (xs.size < 474 || ys.size < 474) return null
 
-        // In upright un-mirrored front-camera coordinates:
-        // - Person's RIGHT eye (image-left): outer corner 33, inner corner 133, iris center 468
-        // - Person's LEFT eye (image-right): inner corner 362, outer corner 263, iris center 473
+        // Front-camera bitmap after rotationDegrees=270 (verified on RMX3392 16:27 CALIB log):
+        // - Image-left eye: outer corner 33, inner corner 133, iris center 468
+        // - Image-right eye: inner corner 362, outer corner 263, iris center 473
+        // Looking toward Screen LEFT shifts irises toward x -> 0 (negative posR/posL -> negative irisRatio)
+        // and raises eyeLookInLeft/eyeLookOutRight; looking toward Screen RIGHT shifts irises toward x -> 1
+        // (positive posR/posL -> positive irisRatio) and raises eyeLookOutLeft/eyeLookInRight.
         val coordinates = intArrayOf(33, 133, 468, 362, 263, 473)
         val irisRatio = if (coordinates.all { xs[it].isFinite() }) {
             val spanR = xs[133].toDouble() - xs[33].toDouble()
@@ -35,16 +38,17 @@ object GazeRawExtractor {
             if (spanR > EPS && spanL > EPS) {
                 val posR = ((xs[468].toDouble() - xs[33]) / spanR) * 2.0 - 1.0
                 val posL = ((xs[473].toDouble() - xs[362]) / spanL) * 2.0 - 1.0
-                (-0.5 * (posR + posL)).coerceIn(-1.5, 1.5).toFloat()
+                (0.5 * (posR + posL)).coerceIn(-1.5, 1.5).toFloat()
             } else 0f
         } else 0f
 
         fun blend(name: String): Float = blendshapes[name]?.takeIf { it.isFinite() } ?: 0f
         fun average(a: String, b: String): Float =
             (0.5 * (blend(a).toDouble() + blend(b).toDouble())).coerceIn(0.0, 1.0).toFloat()
-        val lookLeft = average("eyeLookOutLeft", "eyeLookInRight")
-        val lookRight = average("eyeLookInLeft", "eyeLookOutRight")
+        val lookLeft = average("eyeLookInLeft", "eyeLookOutRight")
+        val lookRight = average("eyeLookOutLeft", "eyeLookInRight")
         val lookUp = average("eyeLookUpLeft", "eyeLookUpRight")
+        val lookDown = average("eyeLookDownLeft", "eyeLookDownRight")
         val blinkLeft = blend("eyeBlinkLeft").coerceIn(0f, 1f)
         val blinkRight = blend("eyeBlinkRight").coerceIn(0f, 1f)
 
@@ -59,6 +63,7 @@ object GazeRawExtractor {
             blinkLeft = blinkLeft,
             blinkRight = blinkRight,
             headYawDeg = headYawDeg,
+            lookDownBlendshape = lookDown.coerceIn(0f, 1f),
         )
     }
 

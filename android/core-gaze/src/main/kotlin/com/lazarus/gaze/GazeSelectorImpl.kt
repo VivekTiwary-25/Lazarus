@@ -77,7 +77,7 @@ class GazeSelectorImpl(
     // ---------------------------------------------------------------- speak-chip state
     private var chipWasEnabled = false
     private var chipLastTs: Long? = null
-    private var chipUp = false
+    private var chipDown = false
     private var chipArmed = false
     private var chipPendingArm = true
     private var chipDwellMs = 0L
@@ -308,11 +308,11 @@ class GazeSelectorImpl(
     /**
      * Hands-free Speak chip (use only in LISTENING_LIPS, never in GAZE_CONFIRMING).
      *
-     * Emits `confirmedZone = UP_RETRY` once after a blink-gated [GazeCalibrationProfile.dwellDurationMs]
-     * dwell on look-up, followed by an [SPEAK_CHIP_COOLDOWN_MS] cooldown. To avoid double-speaking,
-     * gaze must drop below the up band before the chip can fire again, and if eyes are already up
-     * when the chip becomes enabled they must first come down. `centerArmed` in the returned state
-     * reports this chip arming flag.
+     * Emits `confirmedZone = DOWN_SPEAK` once after a blink-gated [SPEAK_CHIP_DWELL_MS] (~2 s)
+     * downward dwell on the bottom Speak button, followed by a [SPEAK_CHIP_COOLDOWN_MS] cooldown.
+     * To prevent accidental speech, gaze must lift above the down band before the chip can fire
+     * again, and if eyes are already down when the chip becomes enabled they must first lift.
+     * `centerArmed` in the returned state reports this chip arming flag.
      */
     fun processSpeakChipFrame(frame: GazeRawFrame, sentenceNonEmpty: Boolean): GazeUiState {
         val ts = frame.timestampMs
@@ -339,32 +339,33 @@ class GazeSelectorImpl(
             resetChip()
         }
 
-        if (isBlinking(frame)) {
+        if (isSpeakChipBlinking(frame)) {
             val start = chipBlinkStartTs ?: ts.also { chipBlinkStartTs = it }
             if (ts - start > LONG_BLINK_MS) chipDwellMs = 0L
             return chipState(null, doubleBlinkNow)
         }
         chipBlinkStartTs = null
 
-        val up = frame.lookUpBlendshape >= profile.upThreshold ||
-            (chipUp && frame.lookUpBlendshape >= profile.upThreshold - UP_HYSTERESIS)
-        chipUp = up
+        val lookDown = if (frame.lookDownBlendshape.isFinite()) frame.lookDownBlendshape else 0f
+        val down = lookDown >= DEFAULT_DOWN_THRESHOLD ||
+            (chipDown && lookDown >= DEFAULT_DOWN_THRESHOLD - DOWN_HYSTERESIS)
+        chipDown = down
         if (chipPendingArm) {
             chipPendingArm = false
-            chipArmed = !up
-        } else if (!up) {
+            chipArmed = !down
+        } else if (!down) {
             chipArmed = true
         }
 
-        if (up && chipArmed && ts >= chipCooldownUntilMs) {
+        if (down && chipArmed && ts >= chipCooldownUntilMs) {
             chipDwellMs += dt
         } else {
             chipDwellMs = max(0L, chipDwellMs - 2 * dt)
         }
 
         var confirmed: GazeZone? = null
-        if (chipDwellMs >= profile.dwellDurationMs) {
-            confirmed = GazeZone.UP_RETRY
+        if (chipDwellMs >= SPEAK_CHIP_DWELL_MS) {
+            confirmed = GazeZone.DOWN_SPEAK
             chipDwellMs = 0L
             chipCooldownUntilMs = ts + SPEAK_CHIP_COOLDOWN_MS
             chipArmed = false
@@ -390,9 +391,9 @@ class GazeSelectorImpl(
     }
 
     private fun chipState(confirmed: GazeZone?, doubleBlinkNow: Boolean): GazeUiState = GazeUiState(
-        activeZone = if (chipUp) GazeZone.UP_RETRY else GazeZone.NONE,
+        activeZone = if (chipDown) GazeZone.DOWN_SPEAK else GazeZone.NONE,
         dwellProgress = if (confirmed != null) 1f else
-            (chipDwellMs.toFloat() / profile.dwellDurationMs).coerceIn(0f, 1f),
+            (chipDwellMs.toFloat() / SPEAK_CHIP_DWELL_MS).coerceIn(0f, 1f),
         confirmedZone = confirmed,
         doubleBlinkDetected = doubleBlinkNow,
         centerArmed = chipArmed,
@@ -476,7 +477,7 @@ class GazeSelectorImpl(
     }
 
     private fun resetChip() {
-        chipUp = false
+        chipDown = false
         chipArmed = false
         chipPendingArm = true
         chipDwellMs = 0L
@@ -485,6 +486,9 @@ class GazeSelectorImpl(
 
     private fun isBlinking(frame: GazeRawFrame): Boolean =
         frame.blinkLeft > BLINK_GATE || frame.blinkRight > BLINK_GATE
+
+    private fun isSpeakChipBlinking(frame: GazeRawFrame): Boolean =
+        frame.blinkLeft > SPEAK_CHIP_BLINK_GATE || frame.blinkRight > SPEAK_CHIP_BLINK_GATE
 
     private class CalibSample(val offsetInStepMs: Long, val value: Float)
 
@@ -591,12 +595,16 @@ class GazeSelectorImpl(
         const val MAX_UP_THRESHOLD = 0.42f
 
         const val BLINK_GATE = 0.50f
+        const val SPEAK_CHIP_BLINK_GATE = 0.55f
         const val LONG_BLINK_MS = 450L
         const val HYSTERESIS_FRACTION = 0.20f
         const val CENTER_BAND_FRACTION = 0.55f
         const val UP_HYSTERESIS = 0.05f
+        const val DEFAULT_DOWN_THRESHOLD = 0.38f
+        const val DOWN_HYSTERESIS = 0.05f
+        const val SPEAK_CHIP_DWELL_MS = 2_000L
         const val CONFIRM_COOLDOWN_MS = 600L
-        const val SPEAK_CHIP_COOLDOWN_MS = 800L
+        const val SPEAK_CHIP_COOLDOWN_MS = 1_500L
         const val MIN_AWAY_MS = 100L
 
         const val DOUBLE_BLINK_PEAK = 0.65f

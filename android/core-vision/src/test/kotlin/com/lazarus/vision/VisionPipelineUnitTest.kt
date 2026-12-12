@@ -152,17 +152,30 @@ class VisionPipelineUnitTest {
 
     @Test
     fun gazeRawExtractorAgreesWithBlendshapeSignConvention() {
-        // User looks to their RIGHT -> pupils shift toward image-LEFT (negative irisShiftX)
-        val (xsRight, ysRight) = syntheticFaceLandmarks(irisShiftX = -0.025f)
+        // Front-camera bitmap after rotationDegrees=270 (verified on RMX3392 16:27 CALIB log):
+        // Looking RIGHT shifts irises toward +x (positive irisShiftX) and raises eyeLookOutLeft/eyeLookInRight.
+        val (xsRight, ysRight) = syntheticFaceLandmarks(irisShiftX = 0.025f)
         val gazeRight = GazeRawExtractor.extract(
             timestampMs = 100L,
             xs = xsRight,
             ys = ysRight,
-            blendshapes = mapOf("eyeLookInLeft" to 0.7f, "eyeLookOutRight" to 0.7f),
+            blendshapes = mapOf("eyeLookOutLeft" to 0.7f, "eyeLookInRight" to 0.7f, "eyeLookDownLeft" to 0.6f, "eyeLookDownRight" to 0.6f),
             transformMatrix4x4 = null,
         )!!
         assertTrue("Looking right should yield positive irisHorizontalRatio: ${gazeRight.irisHorizontalRatio}", gazeRight.irisHorizontalRatio > 0.3f)
         assertTrue("Looking right should yield high lookRightBlendshape", gazeRight.lookRightBlendshape > 0.6f)
+        assertEquals(0.6f, gazeRight.lookDownBlendshape, 1e-4f)
+
+        val (xsLeft, ysLeft) = syntheticFaceLandmarks(irisShiftX = -0.025f)
+        val gazeLeft = GazeRawExtractor.extract(
+            timestampMs = 133L,
+            xs = xsLeft,
+            ys = ysLeft,
+            blendshapes = mapOf("eyeLookInLeft" to 0.7f, "eyeLookOutRight" to 0.7f),
+            transformMatrix4x4 = null,
+        )!!
+        assertTrue("Looking left should yield negative irisHorizontalRatio: ${gazeLeft.irisHorizontalRatio}", gazeLeft.irisHorizontalRatio < -0.3f)
+        assertTrue("Looking left should yield high lookLeftBlendshape", gazeLeft.lookLeftBlendshape > 0.6f)
     }
 
     private fun feedFrame(

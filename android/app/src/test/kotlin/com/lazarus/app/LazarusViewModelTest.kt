@@ -122,7 +122,8 @@ class LazarusViewModelTest {
         lookLeft: Float = 0f,
         lookRight: Float = 0f,
         lookUp: Float = 0f,
-    ) = GazeRawFrame(ts, iris, lookLeft, lookRight, lookUp, 0f, 0f, 0f)
+        lookDown: Float = 0f,
+    ) = GazeRawFrame(ts, iris, lookLeft, lookRight, lookUp, 0f, 0f, 0f, lookDown)
 
     private fun telemetry(g: GazeRawFrame?, face: Boolean = true) = FrameTelemetry(
         timestampMs = ts,
@@ -141,6 +142,7 @@ class LazarusViewModelTest {
     private val left get() = gaze(iris = -1f, lookLeft = 1f)
     private val right get() = gaze(iris = 1f, lookRight = 1f)
     private val up get() = gaze(lookUp = 0.9f)
+    private val down get() = gaze(lookDown = 0.7f)
 
     /** Feeds [durationMs] of 30 fps frames produced by [frame], optionally stopping early. */
     private fun feed(durationMs: Long, stopWhen: () -> Boolean = { false }, frame: () -> GazeRawFrame) {
@@ -275,16 +277,21 @@ class LazarusViewModelTest {
         confirmWordByTouch("water")
         assertTrue(spoken.isEmpty())
 
-        feed(200) { center } // eyes down first so the chip arms
+        feed(200) { center } // eyes centred first so the Look-Down Speak chip arms
         assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
-        var maxProgress = 0f
+        // Brief 1.0 s downward glance must not speak (requires ~2 s dwell).
+        feed(1000) { down }
+        assertTrue("1 s glance down must not trigger speech", spoken.isEmpty())
+        assertTrue("dwell ring should have progressed", controller.speakChipGazeProgress.value > 0.3f)
+
+        var maxProgress = controller.speakChipGazeProgress.value
         feed(1500, stopWhen = {
             maxProgress = maxOf(maxProgress, controller.speakChipGazeProgress.value)
             spoken.isNotEmpty()
-        }) { up }
+        }) { down }
 
         assertEquals(listOf(Spoken("Water", SupportedLocale.EN_IN, null)), spoken)
-        assertTrue("dwell ring should have progressed", maxProgress > 0.3f)
+        assertTrue("dwell ring should have progressed", maxProgress > 0.8f)
         assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
         assertEquals(LazarusFsmState.SPEAKING, ui.fsmState)
     }
@@ -293,7 +300,7 @@ class LazarusViewModelTest {
     fun gazeSpeakChipNeverSpeaksWhenSentenceEmpty() {
         readyToListen()
         feed(200) { center }
-        feed(3000, stopWhen = { controller.speakChipGazeProgress.value != 0f }) { up }
+        feed(3000, stopWhen = { controller.speakChipGazeProgress.value != 0f }) { down }
         assertTrue(spoken.isEmpty())
         assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
         assertEquals(LazarusFsmState.LISTENING_LIPS, ui.fsmState)
@@ -305,7 +312,7 @@ class LazarusViewModelTest {
         confirmWordByTouch("water")
         controller.onEvent(LazarusEvent.UndoRequested)
         feed(200) { center }
-        feed(3000) { up }
+        feed(3000) { down }
         assertTrue(spoken.isEmpty())
         assertEquals(0f, controller.speakChipGazeProgress.value, 0f)
     }

@@ -53,7 +53,7 @@ internal fun zoneLabel(zone: GazeZone?): String = when (zone) {
     GazeZone.CENTER -> "Centre"
     GazeZone.RIGHT -> "Right"
     GazeZone.UP_RETRY -> "Up"
-    GazeZone.NONE, null -> "—"
+    GazeZone.DOWN_SPEAK, GazeZone.NONE, null -> "—"
 }
 
 internal fun practiceProgressText(state: GazePracticeUiState): String = when (state.phase) {

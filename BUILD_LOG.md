@@ -1,4 +1,18 @@
-# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 15:30 IST)
+# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 17:19 IST)
+
+### Branch `release/v1-final` (off `ui/calib-on-facelock` `9c7fab1` — Installed on BOTH RMX3392 & RMX5108)
+- **Gaze mirror root cause & fix (evidence: `RMX3392` `16:27:08–16:27:12` `LAZARUS_GAZE_DIAG`):**
+  - During `CALIB_LEFT` (screen LEFT dot), raw `GazeRawExtractor` reported `iris=+0.157, lookR=0.725, yaw=+24.5°, fused=+0.326` (`left=+0.286`), while `CALIB_RIGHT` (screen RIGHT dot) reported `iris=-0.058, lookL=0.470, yaw=-10.8°, fused=-0.228` (`right=-0.120`), causing both swapped L/R selection AND every calibration to fail (`calib valid=false`).
+  - Fix in `GazeRawExtractor.kt`: removed erroneous `-` on `irisHorizontalRatio` (`+0.5 * (posR + posL)`) and swapped `lookLeft` (`eyeLookInLeft`/`eyeLookOutRight`) ↔ `lookRight` (`eyeLookOutLeft`/`eyeLookInRight`), leaving `headYawDeg` untouched so all 3 signals align cleanly (mouth ROI crops untouched).
+- **Speak by Gaze (`~2.0 s` Look-Down with visible ring):**
+  - Added backward-compatible `lookDownBlendshape: Float = 0f` (`GazeRawFrame`, populated from `eyeLookDownLeft`/`eyeLookDownRight`) and `GazeZone.DOWN_SPEAK` (unused by `classify()` so L/C/R/UP_RETRY and Midas 10-seed 0-FP are unchanged).
+  - `GazeSelectorImpl.processSpeakChipFrame` triggers `DOWN_SPEAK` strictly in `LISTENING_LIPS` when sentence is non-empty (`!isSpeaking`), after a blink-gated **`2,000 ms`** downward dwell (arming guard + `1,500 ms` cooldown; no head-nod gestures). `HeroSentenceBar` shows a `3.dp` FocusRing border + `34.dp` circular `HeroDwellRing` directly inside the bottom Speak button plus `"Look ↓ 2 s to speak"`.
+- **Verification:** **`362/362` Gradle unit tests PASS** (`app: 213` incl. `GazeMirrorAndSpeakEndToEndTest 3/3`, `StepwiseCalibrationTest 14/14`, `UiRedesignV2Test 27/27`, `core-contracts: 1`, `core-gaze: 46`, `core-lm: 10`, `core-vision: 33` incl. `PrimaryFaceLockTest 5/5`, `core-vsr: 59`), **`50/50` Python script tests PASS**, **`6/6` `demo_preflight.py --repo-only --apk` PASS** (uncompressed models). Staged APK: `%TEMP%\lazarus-release-v1-final-debug.apk`.
+- **Installed via `adb install -r` (no uninstall/clear data):**
+  - **`RMX3392` (`EILZRCFQLZIZ6H6P`):** `23.9–26.3 fps` GPU (`21–22 ms` median, `num_faces=4`, 0 crashes), 479 Train / 81 Test / 40 OOV clips intact, 16 MiB logcat buffer preserved.
+  - **`RMX5108` (`VCU4AAP7KVN7FQGQ`):** `19.6–20.6 fps` GPU (`29–37 ms` median, `num_faces=4`, 0 crashes), 479 Train clips synced + enrolled (`"Enrolled 479 clips; 0 skipped"`), Emergency EN/HI/KN WAV playback verified.
+
+---
 
 ### Branch `ui/calib-on-facelock` (off `fix/face-lock` `2e476f4` — Built & Preflight Verified, Not Installed Yet)
 - **What changed (7 `:app`-only files transplanted from `acb39b4`, zero `:core-*`/`OfflineTtsManager`/`ModeFrameRouter` changes):** Added `StepwiseCalibrationSession.kt`, `StepwiseCalibrationOverlay.kt`, and `StepwiseCalibrationTest.kt`; wired `autoCalibration = false`, visibility-gated tick/telemetry routing, clean reset on recalibrate/camera-start, and `WordModeScreen(..., calibrationContent)` onto `fix/face-lock`.

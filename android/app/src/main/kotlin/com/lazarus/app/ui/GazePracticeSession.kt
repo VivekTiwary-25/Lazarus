@@ -488,7 +488,7 @@ class GazePracticeSession(
             GazeZone.CENTER -> "Look Centre"
             GazeZone.RIGHT -> "Look Right"
             GazeZone.UP_RETRY -> "Look Up"
-            GazeZone.NONE -> ""
+            GazeZone.DOWN_SPEAK, GazeZone.NONE -> ""
         }
 
         /** A CENTER confirm is only legitimate once Centre Re-Arm has armed. */

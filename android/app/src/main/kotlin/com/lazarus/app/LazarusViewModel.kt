@@ -217,7 +217,7 @@ class LazarusStateController(
                 val chip = gazeSelector.processSpeakChipFrame(gaze, chipEnabled)
                 if (!chipEnabled) {
                     _speakChipGazeProgress.value = 0f
-                } else if (chip.confirmedZone == GazeZone.UP_RETRY) {
+                } else if (chip.confirmedZone == GazeZone.DOWN_SPEAK) {
                     _speakChipGazeProgress.value = 0f
                     onEvent(LazarusEvent.SpeakRequested)
                 } else {
@@ -244,7 +244,7 @@ class LazarusStateController(
                     GazeZone.LEFT -> confirmByGaze(1)
                     GazeZone.RIGHT -> confirmByGaze(2)
                     GazeZone.UP_RETRY -> onEvent(LazarusEvent.RetryRequested)
-                    GazeZone.NONE, null -> Unit
+                    GazeZone.DOWN_SPEAK, GazeZone.NONE, null -> Unit
                 }
             }
 

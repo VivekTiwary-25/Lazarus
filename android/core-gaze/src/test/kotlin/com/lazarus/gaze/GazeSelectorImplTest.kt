@@ -24,6 +24,7 @@ class GazeSelectorImplTest {
     private val gCenter = 0f
     private val gRight = 0.18f
     private val upLook = 0.8f
+    private val downLook = 0.7f
 
     /** Frame whose raw fused gaze equals [g] (iris = g, lookRight - lookLeft = g, yaw = 0). */
     private fun frame(
@@ -32,6 +33,7 @@ class GazeSelectorImplTest {
         blink: Float = 0f,
         up: Float = 0.05f,
         yaw: Float = 0f,
+        down: Float = 0.05f,
     ) = GazeRawFrame(
         timestampMs = ts,
         irisHorizontalRatio = g,
@@ -41,6 +43,7 @@ class GazeSelectorImplTest {
         blinkLeft = blink,
         blinkRight = blink,
         headYawDeg = yaw,
+        lookDownBlendshape = down,
     )
 
     private class Driver(val selector: GazeSelectorImpl, var ts: Long = 0L, val stepMs: Long = 33L) {
@@ -499,59 +502,66 @@ class GazeSelectorImplTest {
         assertTrue(d.confirms(out).isEmpty())
     }
 
-    // ------------------------------------------------------------------ speak chip
+    // ------------------------------------------------------------------ speak chip (Look Down ~2 s)
 
     @Test
-    fun speakChipConfirmsUpAfterDwellOnlyWithSentence() {
+    fun speakChipConfirmsDownAfterTwoSecondDwellOnlyWithSentence() {
         val s = GazeSelectorImpl()
         var ts = 0L
         // Empty sentence: never anything.
-        repeat(60) {
-            val st = s.processSpeakChipFrame(frame(ts, up = upLook), sentenceNonEmpty = false)
+        repeat(90) {
+            val st = s.processSpeakChipFrame(frame(ts, down = downLook), sentenceNonEmpty = false)
             assertEquals(GazeZone.NONE, st.activeZone)
             assertNull(st.confirmedZone)
             ts += 33
         }
-        // Enabled while eyes already up -> must look down first.
+        // Enabled while eyes already down -> must look away first.
         val already = ArrayList<GazeUiState>()
-        repeat(45) { already += s.processSpeakChipFrame(frame(ts, up = upLook), true); ts += 33 }
+        repeat(90) { already += s.processSpeakChipFrame(frame(ts, down = downLook), true); ts += 33 }
         assertTrue(already.none { it.confirmedZone != null })
-        repeat(5) { s.processSpeakChipFrame(frame(ts, up = 0.1f), true); ts += 33 }
+        repeat(5) { s.processSpeakChipFrame(frame(ts, down = 0.1f), true); ts += 33 }
+        // Brief 1.2 s glance down must NOT speak (requires ~2 s dwell).
+        val glance = ArrayList<GazeUiState>()
+        repeat(36) { glance += s.processSpeakChipFrame(frame(ts, down = downLook), true); ts += 33 }
+        assertTrue(glance.none { it.confirmedZone != null })
+        assertTrue(glance.last().dwellProgress in 0.5f..0.7f)
+        repeat(25) { s.processSpeakChipFrame(frame(ts, down = 0.1f), true); ts += 33 }
+
         val start = ts
         val held = ArrayList<Pair<Long, GazeUiState>>()
-        repeat(60) { held += ts to s.processSpeakChipFrame(frame(ts, up = upLook), true); ts += 33 }
+        repeat(90) { held += ts to s.processSpeakChipFrame(frame(ts, down = downLook), true); ts += 33 }
         val c = held.filter { it.second.confirmedZone != null }
         assertEquals(1, c.size)
-        assertEquals(GazeZone.UP_RETRY, c.single().second.confirmedZone)
-        assertTrue(c.single().first - start in 700L..850L)
+        assertEquals(GazeZone.DOWN_SPEAK, c.single().second.confirmedZone)
+        assertTrue("Expected ~2000ms dwell, got ${c.single().first - start}", c.single().first - start in 1900L..2150L)
     }
 
     @Test
     fun speakChipBlinkGatedAndCooldown() {
         val s = GazeSelectorImpl()
         var ts = 0L
-        repeat(3) { s.processSpeakChipFrame(frame(ts, up = 0.1f), true); ts += 33 }
+        repeat(3) { s.processSpeakChipFrame(frame(ts, down = 0.1f), true); ts += 33 }
         val states = ArrayList<Pair<Long, GazeUiState>>()
-        // Blink with up-ish values never accumulates.
-        repeat(30) { states += ts to s.processSpeakChipFrame(frame(ts, up = upLook, blink = 0.9f), true); ts += 33 }
+        // Blink with down-ish values never accumulates.
+        repeat(90) { states += ts to s.processSpeakChipFrame(frame(ts, down = downLook, blink = 0.9f), true); ts += 33 }
         assertTrue(states.all { it.second.dwellProgress == 0f && it.second.confirmedZone == null })
-        repeat(30) { states += ts to s.processSpeakChipFrame(frame(ts, up = upLook), true); ts += 33 }
+        repeat(75) { states += ts to s.processSpeakChipFrame(frame(ts, down = downLook), true); ts += 33 }
         val first = states.first { it.second.confirmedZone != null }.first
-        // Look down briefly, then back up during cooldown: no second fire before cooldown + dwell.
-        repeat(3) { states += ts to s.processSpeakChipFrame(frame(ts, up = 0.1f), true); ts += 33 }
-        repeat(60) { states += ts to s.processSpeakChipFrame(frame(ts, up = upLook), true); ts += 33 }
+        // Look away briefly, then back down during cooldown: no second fire before cooldown + dwell.
+        repeat(3) { states += ts to s.processSpeakChipFrame(frame(ts, down = 0.1f), true); ts += 33 }
+        repeat(130) { states += ts to s.processSpeakChipFrame(frame(ts, down = downLook), true); ts += 33 }
         val all = states.filter { it.second.confirmedZone != null }.map { it.first }
         assertEquals(2, all.size)
-        assertTrue(all[1] - first >= 800)
+        assertTrue(all[1] - first >= GazeSelectorImpl.SPEAK_CHIP_COOLDOWN_MS + GazeSelectorImpl.SPEAK_CHIP_DWELL_MS - 100L)
     }
 
     @Test
-    fun speakChipDoesNotRefireWhileStillLookingUp() {
+    fun speakChipDoesNotRefireWhileStillLookingDown() {
         val s = GazeSelectorImpl()
         var ts = 0L
-        repeat(3) { s.processSpeakChipFrame(frame(ts, up = 0.1f), true); ts += 33 }
+        repeat(3) { s.processSpeakChipFrame(frame(ts, down = 0.1f), true); ts += 33 }
         var count = 0
-        repeat(150) { if (s.processSpeakChipFrame(frame(ts, up = upLook), true).confirmedZone != null) count++; ts += 33 }
+        repeat(200) { if (s.processSpeakChipFrame(frame(ts, down = downLook), true).confirmedZone != null) count++; ts += 33 }
         assertEquals(1, count)
     }
 

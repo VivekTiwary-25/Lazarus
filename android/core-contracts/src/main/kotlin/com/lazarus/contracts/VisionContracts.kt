@@ -21,7 +21,8 @@ data class GazeRawFrame(
     val lookUpBlendshape: Float,           // mean(eyeLookUpLeft, eyeLookUpRight)
     val blinkLeft: Float,                  // eyeBlinkLeft [0,1]
     val blinkRight: Float,                 // eyeBlinkRight [0,1]
-    val headYawDeg: Float                  // from facialTransformationMatrixes
+    val headYawDeg: Float,                 // from facialTransformationMatrixes
+    val lookDownBlendshape: Float = 0f,    // mean(eyeLookDownLeft, eyeLookDownRight) for Look-Down Speak
 )
 
 data class CapturedClip(

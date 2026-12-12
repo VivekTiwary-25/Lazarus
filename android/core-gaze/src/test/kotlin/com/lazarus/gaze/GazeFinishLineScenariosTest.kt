@@ -17,6 +17,7 @@ import org.junit.Test
 class GazeFinishLineScenariosTest {
     private val profile = GazeSelectorImpl.DEFAULT_PROFILE
     private val dwellFrames = (profile.dwellDurationMs / STEP_MS).toInt()
+    private val speakDwellFrames = ((GazeSelectorImpl.SPEAK_CHIP_DWELL_MS + STEP_MS - 1L) / STEP_MS).toInt()
     private val graceFrames = (profile.centerSettleGraceMs / STEP_MS).toInt()
 
     @Test
@@ -106,50 +107,50 @@ class GazeFinishLineScenariosTest {
     }
 
     @Test
-    fun speakChipRequiresSentenceAndFreshLookUpAfterEnabling() {
+    fun speakChipRequiresSentenceAndFreshLookDownAfterEnabling() {
         val driver = Driver()
-        repeat(dwellFrames * 3) { assertInactive(driver.chip(y = 0.8f, enabled = false)) }
+        repeat(speakDwellFrames * 2) { assertInactive(driver.chip(down = 0.7f, enabled = false)) }
 
-        // Enabling a non-empty sentence under already-up eyes cannot speak automatically.
-        repeat(dwellFrames * 2) {
-            val state = driver.chip(y = 0.8f)
-            assertEquals(GazeZone.UP_RETRY, state.activeZone)
+        // Enabling a non-empty sentence under already-down eyes cannot speak automatically.
+        repeat(speakDwellFrames + 5) {
+            val state = driver.chip(down = 0.7f)
+            assertEquals(GazeZone.DOWN_SPEAK, state.activeZone)
             assertFalse(state.centerArmed)
             assertEquals(0f, state.dwellProgress, EPSILON)
             assertNull(state.confirmedZone)
         }
-        val lowered = driver.chip(y = 0f)
-        assertTrue(lowered.centerArmed)
-        assertNull(lowered.confirmedZone)
+        val lifted = driver.chip(down = 0f)
+        assertTrue(lifted.centerArmed)
+        assertNull(lifted.confirmedZone)
         finishSpeakDwell(driver)
-        // The same returned zone means Speak only on the dedicated Speak-chip API.
-        assertEquals(listOf(GazeZone.UP_RETRY), driver.speakPicks)
-        repeat(dwellFrames * 4) { assertNull(driver.chip(y = 0.8f).confirmedZone) }
-        assertEquals(listOf(GazeZone.UP_RETRY), driver.speakPicks)
+        assertEquals(listOf(GazeZone.DOWN_SPEAK), driver.speakPicks)
+        repeat(speakDwellFrames * 2) { assertNull(driver.chip(down = 0.7f).confirmedZone) }
+        assertEquals(listOf(GazeZone.DOWN_SPEAK), driver.speakPicks)
         assertTrue(driver.selectionPicks.isEmpty())
     }
 
     @Test
     fun disablingSpeakChipDropsPartialDwellAndBlinkCannotCompleteIt() {
         val driver = Driver()
-        assertTrue(driver.chip(y = 0f).centerArmed)
-        repeat(15) { assertNull(driver.chip(y = 0.8f).confirmedZone) }
-        assertEquals(0.6f, driver.lastState.dwellProgress, EPSILON)
+        assertTrue(driver.chip(down = 0f).centerArmed)
+        repeat(40) { assertNull(driver.chip(down = 0.7f).confirmedZone) }
+        val progressBeforeBlink = driver.lastState.dwellProgress
+        assertEquals(1200f / GazeSelectorImpl.SPEAK_CHIP_DWELL_MS, progressBeforeBlink, EPSILON)
         repeat(6) {
-            val blink = driver.chip(y = 0.8f, blink = 0.9f)
-            assertEquals(0.6f, blink.dwellProgress, EPSILON)
+            val blink = driver.chip(down = 0.7f, blink = 0.9f)
+            assertEquals(progressBeforeBlink, blink.dwellProgress, EPSILON)
             assertNull(blink.confirmedZone)
         }
-        assertInactive(driver.chip(y = 0.8f, enabled = false))
-        repeat(dwellFrames) {
-            val reenabled = driver.chip(y = 0.8f)
+        assertInactive(driver.chip(down = 0.7f, enabled = false))
+        repeat(speakDwellFrames) {
+            val reenabled = driver.chip(down = 0.7f)
             assertFalse(reenabled.centerArmed)
             assertEquals(0f, reenabled.dwellProgress, EPSILON)
             assertNull(reenabled.confirmedZone)
         }
-        assertTrue(driver.chip(y = 0f).centerArmed)
+        assertTrue(driver.chip(down = 0f).centerArmed)
         finishSpeakDwell(driver)
-        assertEquals(listOf(GazeZone.UP_RETRY), driver.speakPicks)
+        assertEquals(listOf(GazeZone.DOWN_SPEAK), driver.speakPicks)
     }
 
     @Test
@@ -297,10 +298,10 @@ class GazeFinishLineScenariosTest {
     }
 
     private fun finishSpeakDwell(driver: Driver) {
-        repeat(dwellFrames - 1) { assertNull(driver.chip(y = 0.8f).confirmedZone) }
-        assertEquals(0.96f, driver.lastState.dwellProgress, EPSILON)
-        val speak = driver.chip(y = 0.8f)
-        assertEquals(GazeZone.UP_RETRY, speak.confirmedZone)
+        repeat(speakDwellFrames - 1) { assertNull(driver.chip(down = 0.7f).confirmedZone) }
+        assertTrue(driver.lastState.dwellProgress >= 0.95f)
+        val speak = driver.chip(down = 0.7f)
+        assertEquals(GazeZone.DOWN_SPEAK, speak.confirmedZone)
         assertEquals(1f, speak.dwellProgress, EPSILON)
     }
 
@@ -327,15 +328,15 @@ class GazeFinishLineScenariosTest {
             return lastState
         }
 
-        fun chip(y: Float, enabled: Boolean = true, blink: Float = 0f): GazeUiState {
-            lastState = selector.processSpeakChipFrame(frame(0f, y, blink, blink), enabled)
+        fun chip(down: Float, enabled: Boolean = true, blink: Float = 0f): GazeUiState {
+            lastState = selector.processSpeakChipFrame(frame(0f, 0f, blink, blink, down), enabled)
             lastState.confirmedZone?.let { speakPicks += it }
             return lastState
         }
 
-        private fun frame(x: Float, y: Float, blinkLeft: Float, blinkRight: Float): GazeRawFrame {
+        private fun frame(x: Float, y: Float, blinkLeft: Float, blinkRight: Float, down: Float = 0f): GazeRawFrame {
             timestampMs += STEP_MS
-            // Matched iris/blendshape signals give raw fused x; y is the look-up blendshape.
+            // Matched iris/blendshape signals give raw fused x; y is look-up, down is look-down.
             return GazeRawFrame(
                 timestampMs = timestampMs,
                 irisHorizontalRatio = x,
@@ -345,6 +346,7 @@ class GazeFinishLineScenariosTest {
                 blinkLeft = blinkLeft,
                 blinkRight = blinkRight,
                 headYawDeg = 0f,
+                lookDownBlendshape = down,
             )
         }
     }

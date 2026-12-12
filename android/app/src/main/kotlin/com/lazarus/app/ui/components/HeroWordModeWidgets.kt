@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lock
@@ -618,6 +618,7 @@ fun HeroSentenceBar(
             }
 
             // Plush borderless 3D clay Speak pillow (enabled ONLY when sentence is non-empty).
+            val speakGazeActive = hasSentence && speakChipGazeProgress > 0f
             LazarusClayCard(
                 onClick = onSpeakTap,
                 enabled = hasSentence,
@@ -628,7 +629,7 @@ fun HeroSentenceBar(
                 cornerRadius = 30.dp,
                 containerColor = if (hasSentence) LazarusColors.ClaySpeakButton else LazarusColors.ClayCardDefault,
                 contentColor = if (hasSentence) LazarusColors.SpeakLabel else LazarusColors.SecondaryText,
-                border = null,
+                border = if (speakGazeActive) BorderStroke(3.dp, LazarusColors.FocusRing) else null,
                 shadowElevation = if (hasSentence) 11.dp else 4.dp,
             ) {
                 Box(
@@ -659,11 +660,15 @@ fun HeroSentenceBar(
                             fontSize = 21.sp,
                             fontWeight = FontWeight.Bold,
                         )
+                        if (speakGazeActive) {
+                            Spacer(Modifier.width(12.dp))
+                            HeroDwellRing(speakChipGazeProgress, "Speak sentence", ringSize = 34.dp)
+                        }
                     }
                 }
             }
 
-            // Compact hands-free "Look ↑ to speak" progress pill (also tappable as fallback).
+            // Compact hands-free "Look ↓ 2 s to speak" progress pill (also tappable as fallback).
             if (hasSentence) {
                 LazarusClayCard(
                     onClick = onSpeakTap,
@@ -671,14 +676,14 @@ fun HeroSentenceBar(
                         .fillMaxWidth()
                         .heightIn(min = 40.dp)
                         .semantics(mergeDescendants = true) {
-                            contentDescription = "Look up to speak"
+                            contentDescription = "Look down to speak"
                             role = Role.Button
                         },
                     shape = RoundedCornerShape(20.dp),
                     cornerRadius = 20.dp,
                     containerColor = LazarusColors.ClayCardTop1,
                     contentColor = LazarusColors.PrimaryText,
-                    border = null,
+                    border = if (speakGazeActive) BorderStroke(2.dp, LazarusColors.FocusRing) else null,
                     shadowElevation = 4.dp,
                 ) {
                     Row(
@@ -690,13 +695,13 @@ fun HeroSentenceBar(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowUpward,
+                            imageVector = Icons.Rounded.ArrowDownward,
                             contentDescription = null,
                             tint = LazarusColors.PrimaryText,
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = "Look ↑ to speak",
+                            text = "Look ↓ 2 s to speak",
                             color = LazarusColors.PrimaryText,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,

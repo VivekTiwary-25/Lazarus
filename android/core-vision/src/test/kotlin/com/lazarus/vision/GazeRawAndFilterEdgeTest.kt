@@ -12,13 +12,13 @@ class GazeRawAndFilterEdgeTest {
         GazeRawExtractor.extract(1, x, FloatArray(474), shapes, matrix)!!
 
     @Test fun signsAndBlendshapes() {
-        val left = gaze(xs(0.05f), mapOf("eyeLookOutLeft" to 0.9f, "eyeLookInRight" to 0.7f))
-        val right = gaze(xs(-0.05f), mapOf("eyeLookInLeft" to 0.9f, "eyeLookOutRight" to 0.7f))
+        val left = gaze(xs(-0.05f), mapOf("eyeLookInLeft" to 0.9f, "eyeLookOutRight" to 0.7f))
+        val right = gaze(xs(0.05f), mapOf("eyeLookOutLeft" to 0.9f, "eyeLookInRight" to 0.7f))
         assertTrue(left.irisHorizontalRatio < 0f && left.lookLeftBlendshape > left.lookRightBlendshape)
         assertTrue(right.irisHorizontalRatio > 0f && right.lookRightBlendshape > right.lookLeftBlendshape)
         assertEquals(0f, gaze().irisHorizontalRatio, 1e-6f)
-        val b = gaze(shapes = mapOf("eyeBlinkLeft" to -1f, "eyeBlinkRight" to 2f, "eyeLookUpLeft" to 0.2f, "eyeLookUpRight" to 0.8f))
-        assertEquals(0f, b.blinkLeft, 0f); assertEquals(1f, b.blinkRight, 0f); assertEquals(0.5f, b.lookUpBlendshape, 1e-6f)
+        val b = gaze(shapes = mapOf("eyeBlinkLeft" to -1f, "eyeBlinkRight" to 2f, "eyeLookUpLeft" to 0.2f, "eyeLookUpRight" to 0.8f, "eyeLookDownLeft" to 0.3f, "eyeLookDownRight" to 0.7f))
+        assertEquals(0f, b.blinkLeft, 0f); assertEquals(1f, b.blinkRight, 0f); assertEquals(0.5f, b.lookUpBlendshape, 1e-6f); assertEquals(0.5f, b.lookDownBlendshape, 1e-6f)
     }
 
     @Test fun yawAndDegenerateMatrices() {
@@ -39,9 +39,9 @@ class GazeRawAndFilterEdgeTest {
         assertNull(GazeRawExtractor.extract(0, xs(), FloatArray(473), emptyMap(), null))
         for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
             for (index in listOf(33, 133, 468, 362, 263, 473)) assertEquals(0f, gaze(xs().apply { this[index] = bad }).irisHorizontalRatio, 0f)
-            for (key in listOf("eyeLookOutLeft", "eyeLookInRight", "eyeLookInLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight", "eyeBlinkLeft", "eyeBlinkRight")) {
+            for (key in listOf("eyeLookOutLeft", "eyeLookInRight", "eyeLookInLeft", "eyeLookOutRight", "eyeLookUpLeft", "eyeLookUpRight", "eyeLookDownLeft", "eyeLookDownRight", "eyeBlinkLeft", "eyeBlinkRight")) {
                 val frame = gaze(shapes = mapOf(key to bad))
-                assertEquals(0f, frame.lookLeftBlendshape + frame.lookRightBlendshape + frame.lookUpBlendshape + frame.blinkLeft + frame.blinkRight, 0f)
+                assertEquals(0f, frame.lookLeftBlendshape + frame.lookRightBlendshape + frame.lookUpBlendshape + frame.lookDownBlendshape + frame.blinkLeft + frame.blinkRight, 0f)
             }
         }
         assertEquals(0f, gaze(xs().apply { this[133] = this[33] }).irisHorizontalRatio, 0f)

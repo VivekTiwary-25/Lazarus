@@ -47,6 +47,6 @@ class EmergencyGazePager(phrases: List<EmergencyPhrase>) {
             nextPage()
             null
         }
-        GazeZone.NONE -> null
+        GazeZone.DOWN_SPEAK, GazeZone.NONE -> null
     }
 }

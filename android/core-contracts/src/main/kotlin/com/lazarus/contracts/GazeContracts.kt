@@ -1,6 +1,6 @@
 package com.lazarus.contracts
 
-enum class GazeZone { LEFT, CENTER, RIGHT, UP_RETRY, NONE }
+enum class GazeZone { LEFT, CENTER, RIGHT, UP_RETRY, DOWN_SPEAK, NONE }
 
 data class GazeCalibrationProfile(
     val centerBaseline: Float,
