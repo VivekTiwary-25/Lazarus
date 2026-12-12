@@ -32,14 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -352,17 +350,19 @@ fun LazarusGlassSidebarSurface(
 }
 
 /**
- * Puffy, pillowy matte-3D soft-clay card.
+ * Chunky, puffy pure-matte solid 3D clay card (soft ceramic / silicone feel — never glossy
+ * or glassmorphic).
  *
  * - Opaque audited [containerColor] with `tonalElevation = 0.dp`, so WCAG AAA text contrast
  *   at the center of the card stays exact (shading only lives in the edge bands).
- * - Hue-matched shading derived from [containerColor] luminance: rose clay shades into deep
- *   berry-rose, teal clay into deep pine-teal, cream clay into warm oat-sand (never flat grey).
- * - Thick soft top/left pillow highlights, deep bottom/right clay cushion shadows, a glossy
- *   inner specular bevel, and a warm diffused outer drop shadow. No wireframe border by default.
- * - Squishy press-in ONLY when [pressed] or actively touched: spring scale to 0.95 (instant
- *   when reduced motion is enabled), shadow drops, and the pillow gradients invert.
- * - Disabled keeps a gentle matte soft-clay pillow instead of a flat rectangle.
+ * - Hue-matched matte shading derived from [containerColor]: a soft top/left cushion lift made
+ *   by gently lightening the clay's own colour, and deeper bottom/right clay depth (rose ->
+ *   deep berry-rose, teal -> deep pine-teal, cream -> warm oat-sand; never flat grey).
+ * - NO specular bevel, white rim stroke, or shiny highlight. The 3D volume comes from the
+ *   matte bands plus a warm hue-matched diffused outer drop shadow. No border by default.
+ * - Tactile matte press-in ONLY when [pressed] or actively touched: spring scale to 0.95
+ *   (instant when reduced motion is enabled), shadow drops to 1.5.dp, and the bands invert.
+ * - Disabled keeps a gentle, fully matte clay finish with a 2.dp shadow.
  */
 @Composable
 fun LazarusClayCard(
@@ -441,7 +441,6 @@ fun LazarusClayCard(
                 modifier = Modifier
                     .clip(shape)
                     .clayPillowShading(
-                        cornerRadius = cornerRadius,
                         containerColor = containerColor,
                         isPressed = isPressed,
                         enabled = enabled,
@@ -463,7 +462,6 @@ fun LazarusClayCard(
                 modifier = Modifier
                     .clip(shape)
                     .clayPillowShading(
-                        cornerRadius = cornerRadius,
                         containerColor = containerColor,
                         isPressed = isPressed,
                         enabled = enabled,
@@ -556,60 +554,55 @@ private fun deepClayShadeOf(containerColor: Color): Color =
     lerp(containerColor, Color.Black, if (isDarkClay(containerColor)) 0.55f else 0.34f)
 
 /**
- * Draws cached puffy clay pillow shading BEFORE child content so labels sit cleanly above it
- * on the opaque fill: soft top + left pillow highlight bands, deep bottom + right clay cushion
- * bands, and a glossy 2.dp inner specular bevel (inset 1.dp). Pressed inverts the pillow so it
- * squishes inward; disabled keeps a gentler matte pillow.
+ * Draws cached pure-matte solid clay shading BEFORE child content so labels sit cleanly above
+ * it on the opaque fill. No glossy specular rim, no white sheen, no glass border — only soft,
+ * hue-matched tonal bands:
+ * - Resting: a gentle matte cushion lift (top 22% / left 12%) made by lightly lightening
+ *   [containerColor], plus deeper hue-matched clay depth along the bottom 26% / right 14%.
+ * - Pressed: tactile matte press-in (deep clay shade along top/left, a faint lift at the bottom).
+ * - Disabled: minimal matte lift + subtle depth, fully flat-matte with zero gloss.
  */
 private fun Modifier.clayPillowShading(
-    cornerRadius: Dp,
     containerColor: Color,
     isPressed: Boolean,
     enabled: Boolean = true,
 ): Modifier = drawWithCache {
     val darkClay = isDarkClay(containerColor)
     val deepClayShade = deepClayShadeOf(containerColor)
-    val clayGlow = if (darkClay) Color.White else LazarusColors.ClayHighlight
+    // Hue-matched matte lift: the clay's own colour, gently lightened (never a pure-white sheen).
+    val matteLift = lerp(containerColor, Color.White, if (darkClay) 0.16f else 0.38f)
 
     val topTint: Color
     val leftTint: Color
     val bottomTint: Color
     val rightTint: Color
-    val bevelStart: Color
-    val bevelEnd: Color
     when {
         !enabled -> {
-            topTint = clayGlow.copy(alpha = 0.35f)
-            leftTint = clayGlow.copy(alpha = 0.20f)
-            bottomTint = deepClayShade.copy(alpha = 0.16f)
-            rightTint = deepClayShade.copy(alpha = 0.10f)
-            bevelStart = clayGlow.copy(alpha = 0.50f)
-            bevelEnd = deepClayShade.copy(alpha = 0.14f)
+            topTint = matteLift.copy(alpha = 0.10f)
+            leftTint = matteLift.copy(alpha = 0f)
+            bottomTint = deepClayShade.copy(alpha = 0.10f)
+            rightTint = deepClayShade.copy(alpha = 0f)
         }
         isPressed -> {
-            topTint = deepClayShade.copy(alpha = 0.28f)
-            leftTint = deepClayShade.copy(alpha = 0.14f)
-            bottomTint = clayGlow.copy(alpha = 0.22f)
-            rightTint = clayGlow.copy(alpha = 0.12f)
-            bevelStart = deepClayShade.copy(alpha = 0.30f)
-            bevelEnd = clayGlow.copy(alpha = 0.40f)
+            topTint = deepClayShade.copy(alpha = 0.22f)
+            leftTint = deepClayShade.copy(alpha = 0.12f)
+            bottomTint = matteLift.copy(alpha = 0.14f)
+            rightTint = matteLift.copy(alpha = 0f)
         }
         else -> {
-            topTint = clayGlow.copy(alpha = if (darkClay) 0.22f else 0.62f)
-            leftTint = clayGlow.copy(alpha = if (darkClay) 0.12f else 0.36f)
-            bottomTint = deepClayShade.copy(alpha = if (darkClay) 0.52f else 0.32f)
-            rightTint = deepClayShade.copy(alpha = if (darkClay) 0.30f else 0.20f)
-            bevelStart = clayGlow.copy(alpha = if (darkClay) 0.38f else 0.88f)
-            bevelEnd = deepClayShade.copy(alpha = if (darkClay) 0.45f else 0.28f)
+            topTint = matteLift.copy(alpha = if (darkClay) 0.16f else 0.28f)
+            leftTint = matteLift.copy(alpha = if (darkClay) 0.08f else 0.14f)
+            bottomTint = deepClayShade.copy(alpha = if (darkClay) 0.34f else 0.22f)
+            rightTint = deepClayShade.copy(alpha = if (darkClay) 0.18f else 0.12f)
         }
     }
 
     val w = size.width
     val h = size.height
-    val topH = h * 0.30f
-    val leftW = w * 0.18f
-    val bottomH = h * 0.34f
-    val rightW = w * 0.18f
+    val topH = h * 0.22f
+    val leftW = w * 0.12f
+    val bottomH = h * 0.26f
+    val rightW = w * 0.14f
 
     // Each tone fades to its own zero-alpha variant (not Color.Transparent) to avoid grey banding.
     val topBrush = Brush.verticalGradient(
@@ -632,33 +625,15 @@ private fun Modifier.clayPillowShading(
         startX = w - rightW,
         endX = w,
     )
-    val bevelBrush = Brush.linearGradient(
-        0f to bevelStart,
-        0.48f to bevelStart.copy(alpha = 0f),
-        0.52f to bevelEnd.copy(alpha = 0f),
-        1f to bevelEnd,
-        start = Offset.Zero,
-        end = Offset(w, h),
-    )
-    val strokePx = 2.dp.toPx()
-    // Stroke outer edge sits 1.dp inside the card edge, so its centerline is inset 1.dp + stroke/2.
-    val bevelInset = 1.dp.toPx() + strokePx / 2f
-    val bevelRadius = (cornerRadius.toPx() - bevelInset).coerceAtLeast(0f)
-    val canDraw = w > bevelInset * 2f && h > bevelInset * 2f
+    val canDraw = w > 0f && h > 0f
 
+    // Matte tonal bands only; the parent clip(shape) rounds them to the card corners.
     onDrawWithContent {
         if (canDraw) {
             drawRect(brush = topBrush, topLeft = Offset.Zero, size = Size(w, topH))
             drawRect(brush = leftBrush, topLeft = Offset.Zero, size = Size(leftW, h))
             drawRect(brush = bottomBrush, topLeft = Offset(0f, h - bottomH), size = Size(w, bottomH))
             drawRect(brush = rightBrush, topLeft = Offset(w - rightW, 0f), size = Size(rightW, h))
-            drawRoundRect(
-                brush = bevelBrush,
-                topLeft = Offset(bevelInset, bevelInset),
-                size = Size(w - 2f * bevelInset, h - 2f * bevelInset),
-                cornerRadius = CornerRadius(bevelRadius, bevelRadius),
-                style = Stroke(width = strokePx),
-            )
         }
         drawContent()
     }
