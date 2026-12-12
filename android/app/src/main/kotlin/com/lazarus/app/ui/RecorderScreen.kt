@@ -1,6 +1,7 @@
 package com.lazarus.app.ui
 
 import androidx.camera.core.ImageProxy
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,14 +47,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lazarus.app.data.ClipRecordingStore
 import com.lazarus.app.data.RecordingSplit
 import com.lazarus.app.ui.components.FaceOverlayCanvas
 import com.lazarus.app.ui.components.FrontCameraView
+import com.lazarus.app.ui.components.LazarusClayCard
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.CapturedClip
 import com.lazarus.contracts.FrameTelemetry
@@ -79,6 +89,7 @@ fun RecorderScreen(
     onStartCaptureBuffer: () -> Unit,
     onStopCaptureBuffer: () -> CapturedClip?,
     modifier: Modifier = Modifier,
+    onBackToSettings: (() -> Unit)? = null,
 ) {
     var split by remember { mutableStateOf(RecordingSplit.TRAIN) }
     var targetReps by remember(split) { mutableIntStateOf(split.defaultTargetReps) }
@@ -196,6 +207,67 @@ fun RecorderScreen(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Caregiver setup back bar (only when launched from Settings)
+        if (onBackToSettings != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LazarusClayCard(
+                    modifier = Modifier
+                        .heightIn(min = 46.dp)
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Back to Caregiver Setup"
+                            role = Role.Button
+                        },
+                    containerColor = LazarusColors.ClayCardDefault,
+                    contentColor = LazarusColors.PrimaryText,
+                    shape = RoundedCornerShape(16.dp),
+                    cornerRadius = 16.dp,
+                    border = BorderStroke(1.dp, LazarusColors.Border),
+                    enabled = !runSessionActive,
+                    onClick = {
+                        runSessionActive = false
+                        onBackToSettings()
+                    },
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .heightIn(min = 46.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = null,
+                            tint = if (runSessionActive) LazarusColors.SecondaryText else LazarusColors.PrimaryText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Caregiver Setup",
+                            color = if (runSessionActive) LazarusColors.SecondaryText else LazarusColors.PrimaryText,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    text = "Data Recorder",
+                    color = LazarusColors.PrimaryText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics { heading() },
+                )
+            }
+        }
+
         // Split selector + total progress
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -262,6 +334,8 @@ fun RecorderScreen(
                     frameAspect = frameAspect,
                     showMouthCropPreview = true,
                     modifier = Modifier.fillMaxSize(),
+                    showStatusBadge = true,
+                    showFaceBox = true,
                 )
 
                 // Big centered countdown / prompt banner during active recording
@@ -335,16 +409,12 @@ fun RecorderScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(LazarusColors.Surface)
-                        .clickable(enabled = !runSessionActive && wordIndex > 0) { wordIndex-- },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Previous word", tint = LazarusColors.Navy, modifier = Modifier.size(18.dp))
-                }
+                RecorderNavClayButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Previous word",
+                    enabled = !runSessionActive && wordIndex > 0,
+                    onClick = { wordIndex-- },
+                )
 
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -361,16 +431,12 @@ fun RecorderScreen(
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(LazarusColors.Surface)
-                        .clickable(enabled = !runSessionActive && wordIndex + 1 < wordList.size) { wordIndex++ },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Next word", tint = LazarusColors.Navy, modifier = Modifier.size(18.dp))
-                }
+                RecorderNavClayButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Next word",
+                    enabled = !runSessionActive && wordIndex + 1 < wordList.size,
+                    onClick = { wordIndex++ },
+                )
             }
 
             // Quick scrollable word jumper pills showing done checkmarks
@@ -422,70 +488,145 @@ fun RecorderScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LazarusColors.CardWhite)
-                    .border(1.dp, LazarusColors.Border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            LazarusClayCard(
+                containerColor = LazarusColors.ClayCardDefault,
+                contentColor = LazarusColors.PrimaryText,
+                shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
+                border = BorderStroke(1.dp, LazarusColors.Border),
+                shadowElevation = 2.dp,
             ) {
-                Text("Auto", color = LazarusColors.Navy, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(4.dp))
-                Switch(
-                    checked = autoAdvance,
-                    onCheckedChange = { autoAdvance = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = LazarusColors.Teal),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(LazarusColors.CardWhite)
-                    .border(1.dp, LazarusColors.Border, RoundedCornerShape(14.dp))
-                    .clickable(enabled = !runSessionActive && currentCount > 0) {
-                        if (recordingStore.deleteLastTake(userId, split, currentWord)) {
-                            countsByWord = recordingStore.countTakesByWord(userId, split)
-                            statusMessage = "Deleted last take of \"$currentWord\""
-                        }
-                    }
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Redo last take", tint = LazarusColors.Navy, modifier = Modifier.size(18.dp))
-                    Text("Redo", color = LazarusColors.Navy, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text("Auto", color = LazarusColors.PrimaryText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(6.dp))
+                    Switch(
+                        checked = autoAdvance,
+                        onCheckedChange = { autoAdvance = it },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LazarusColors.SpeakLabel,
+                            checkedTrackColor = LazarusColors.ClaySpeakButton,
+                        ),
+                    )
                 }
             }
 
-            Row(
+            val redoEnabled = !runSessionActive && currentCount > 0
+            val redoTint = if (redoEnabled) LazarusColors.PrimaryText else LazarusColors.SecondaryText
+            LazarusClayCard(
+                modifier = Modifier.heightIn(min = 56.dp),
+                containerColor = LazarusColors.ClayCardDefault,
+                contentColor = redoTint,
+                shape = RoundedCornerShape(18.dp),
+                cornerRadius = 18.dp,
+                border = BorderStroke(1.dp, LazarusColors.Border),
+                enabled = redoEnabled,
+                onClick = {
+                    if (recordingStore.deleteLastTake(userId, split, currentWord)) {
+                        countsByWord = recordingStore.countTakesByWord(userId, split)
+                        statusMessage = "Deleted last take of \"$currentWord\""
+                    }
+                },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Redo last take", tint = redoTint, modifier = Modifier.size(20.dp))
+                    Text("Redo", color = redoTint, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            val recordContainer = when {
+                !cameraGranted -> LazarusColors.ClayCardDefault
+                runSessionActive -> LazarusColors.SosContainer
+                else -> LazarusColors.ClaySpeakButton
+            }
+            val recordContent = when {
+                !cameraGranted -> LazarusColors.SecondaryText
+                runSessionActive -> LazarusColors.SosText
+                else -> LazarusColors.SpeakLabel
+            }
+            val recordBorder = when {
+                !cameraGranted -> BorderStroke(1.dp, LazarusColors.Border)
+                runSessionActive -> BorderStroke(2.dp, LazarusColors.AccentRed)
+                else -> BorderStroke(1.5.dp, LazarusColors.FocusRing)
+            }
+            LazarusClayCard(
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(if (runSessionActive) LazarusColors.AccentRed else LazarusColors.Navy)
-                    .clickable(enabled = cameraGranted) {
-                        runSessionActive = !runSessionActive
-                    },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
+                    .heightIn(min = 56.dp),
+                containerColor = recordContainer,
+                contentColor = recordContent,
+                shape = RoundedCornerShape(20.dp),
+                cornerRadius = 20.dp,
+                border = recordBorder,
+                enabled = cameraGranted,
+                shadowElevation = 4.dp,
+                onClick = { runSessionActive = !runSessionActive },
             ) {
-                Icon(
-                    imageVector = if (runSessionActive) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
-                    contentDescription = null,
-                    tint = if (runSessionActive) Color.White else LazarusColors.Teal,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = if (runSessionActive) "Stop" else "Record (${currentWord})",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = if (runSessionActive) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord,
+                        contentDescription = null,
+                        tint = recordContent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (runSessionActive) "Stop" else "Record (${currentWord})",
+                        color = recordContent,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
+    }
+}
+
+/** Chunky Option A clay circular Prev / Next word navigation button (48dp touch target). */
+@Composable
+private fun RecorderNavClayButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tint = if (enabled) LazarusColors.PrimaryText else LazarusColors.SecondaryText.copy(alpha = 0.6f)
+    LazarusClayCard(
+        modifier = Modifier.size(48.dp),
+        containerColor = LazarusColors.ClayCardDefault,
+        contentColor = tint,
+        shape = CircleShape,
+        cornerRadius = 24.dp,
+        border = BorderStroke(1.dp, LazarusColors.Border),
+        enabled = enabled,
+        onClick = onClick,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(20.dp),
+        )
     }
 }
