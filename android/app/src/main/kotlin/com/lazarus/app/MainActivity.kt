@@ -14,9 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -62,7 +60,6 @@ import com.lazarus.app.ui.components.AppDestination
 import com.lazarus.app.ui.components.DemoDiagnosticsUiState
 import com.lazarus.app.ui.components.FrontCameraView
 import com.lazarus.app.ui.components.LazarusSidebarDrawerOverlay
-import com.lazarus.app.ui.components.LazarusSidebarRail
 import com.lazarus.app.ui.components.LazarusTopBar
 import com.lazarus.app.ui.components.VocabPreset
 import com.lazarus.app.ui.components.WarmStaticBlobBackdrop
@@ -703,122 +700,116 @@ private fun LazarusRoot(
             )
         }
 
-        Row(
+        // Full-width base layout: no permanent sidebar rail. The only collapsed sidebar control is
+        // the floating Liquid Glass toggle inside LazarusTopBar; the drawer overlays on top.
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .then(
+                    // Never register the live Word/Recorder camera inside a hazeSource layer.
+                    // All non-camera screens (Word idle, Emergency, Analytics, Settings) blur cleanly
+                    // behind the floating Liquid Glass sidebar.
+                    if (glassEnabled && !liveWordCameraOnScreen && !recorderOpen) {
+                        Modifier.hazeSource(state = rootHazeState, zIndex = 1f)
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            LazarusSidebarRail(
-                activeDestination = activeDestination,
-                onSelectDestination = selectDestination,
-                onExpand = { sidebarExpanded = true },
+            LazarusTopBar(
+                onOpenSidebar = { sidebarExpanded = true },
                 hazeState = rootHazeState,
-                modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
             )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .then(
-                        // Never register the live Word/Recorder camera inside a hazeSource layer.
-                        if (glassEnabled && !liveWordCameraOnScreen && !recorderOpen) {
-                            Modifier.hazeSource(state = rootHazeState, zIndex = 1f)
-                        } else {
-                            Modifier
-                        },
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    recorderOpen -> RecorderScreen(
+                        userId = DEFAULT_USER_ID,
+                        coreWords = vocabData.core40Words,
+                        cameraGranted = cameraGranted,
+                        telemetry = telemetry,
+                        visionStats = visionStats,
+                        recordingStore = recordingStore,
+                        onRequestCameraPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onCameraImage = submitCameraImage,
+                        onStartCaptureBuffer = { frameRouter.startRecorderCapture() },
+                        onStopCaptureBuffer = { frameRouter.stopRecorderCapture() },
+                        onBackToSettings = { recorderOpen = false },
                     )
-                    .padding(start = 10.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                LazarusTopBar()
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                    when {
-                        recorderOpen -> RecorderScreen(
-                            userId = DEFAULT_USER_ID,
-                            coreWords = vocabData.core40Words,
-                            cameraGranted = cameraGranted,
-                            telemetry = telemetry,
-                            visionStats = visionStats,
-                            recordingStore = recordingStore,
-                            onRequestCameraPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                            onCameraImage = submitCameraImage,
-                            onStartCaptureBuffer = { frameRouter.startRecorderCapture() },
-                            onStopCaptureBuffer = { frameRouter.stopRecorderCapture() },
-                            onBackToSettings = { recorderOpen = false },
-                        )
 
-                        activeDestination == AppDestination.WORD_MODE -> WordModeScreen(
-                            uiState = effectiveUiState,
-                            speakChipGazeProgress = speakChipProgress,
-                            cameraGranted = cameraGranted,
-                            telemetry = telemetry,
-                            visionStats = visionStats,
-                            visionDebug = visionDebug,
-                            enrolledWordsCount = enrolledWordsCount,
-                            // Requesting permission from Word Mode means "start the camera once granted".
-                            onRequestCameraPermission = { startWordCamera(forceCalib = false) },
-                            onCameraImage = submitCameraImage,
-                            onSaveDebugCrops = saveDebugCropAction,
-                            onManualHoldStart = { frameRouter.manualHoldStart() },
-                            onManualHoldEnd = { frameRouter.manualHoldEnd() },
-                            onLocaleSelected = selectLocale,
-                            onCandidateTapped = { idx ->
-                                hasLiveLearningUpdate = true
-                                runtime.controller.onEvent(LazarusEvent.CardConfirmed(idx, viaTouch = true))
-                            },
-                            onRetryTapped = { runtime.controller.onEvent(LazarusEvent.RetryRequested) },
-                            onDismissNotSure = { runtime.controller.dismissNotSure() },
-                            onSkipCalibration = { runtime.controller.skipCalibration() },
-                            onUndo = {
-                                hasLiveLearningUpdate = true
-                                runtime.controller.onEvent(LazarusEvent.UndoRequested)
-                            },
-                            onSpeakTap = { runtime.controller.onEvent(LazarusEvent.SpeakRequested) },
-                            onOpenSosMenu = { selectDestination(AppDestination.EMERGENCY) },
-                            cameraActive = wordCameraActive,
-                            onStartCamera = { startWordCamera(forceCalib = false) },
-                            onStopCamera = { stopWordCamera() },
-                            onOpenSettings = { selectDestination(AppDestination.SETTINGS) },
-                        )
+                    activeDestination == AppDestination.WORD_MODE -> WordModeScreen(
+                        uiState = effectiveUiState,
+                        speakChipGazeProgress = speakChipProgress,
+                        cameraGranted = cameraGranted,
+                        telemetry = telemetry,
+                        visionStats = visionStats,
+                        visionDebug = visionDebug,
+                        enrolledWordsCount = enrolledWordsCount,
+                        // Requesting permission from Word Mode means "start the camera once granted".
+                        onRequestCameraPermission = { startWordCamera(forceCalib = false) },
+                        onCameraImage = submitCameraImage,
+                        onSaveDebugCrops = saveDebugCropAction,
+                        onManualHoldStart = { frameRouter.manualHoldStart() },
+                        onManualHoldEnd = { frameRouter.manualHoldEnd() },
+                        onLocaleSelected = selectLocale,
+                        onCandidateTapped = { idx ->
+                            hasLiveLearningUpdate = true
+                            runtime.controller.onEvent(LazarusEvent.CardConfirmed(idx, viaTouch = true))
+                        },
+                        onRetryTapped = { runtime.controller.onEvent(LazarusEvent.RetryRequested) },
+                        onDismissNotSure = { runtime.controller.dismissNotSure() },
+                        onSkipCalibration = { runtime.controller.skipCalibration() },
+                        onUndo = {
+                            hasLiveLearningUpdate = true
+                            runtime.controller.onEvent(LazarusEvent.UndoRequested)
+                        },
+                        onSpeakTap = { runtime.controller.onEvent(LazarusEvent.SpeakRequested) },
+                        onOpenSosMenu = { selectDestination(AppDestination.EMERGENCY) },
+                        cameraActive = wordCameraActive,
+                        onStartCamera = { startWordCamera(forceCalib = false) },
+                        onStopCamera = { stopWordCamera() },
+                        onOpenSettings = { selectDestination(AppDestination.SETTINGS) },
+                    )
 
-                        activeDestination == AppDestination.EMERGENCY -> EmergencyMenuScreen(
-                            phrases = vocabData.emergencyPhrases,
-                            locale = activeLocale,
-                            ttsStatus = ttsStatus,
-                            onLocaleSelected = selectLocale,
-                            onPhraseConfirmed = { phrase ->
-                                runtime.controller.onEvent(
-                                    LazarusEvent.EmergencyPhraseSelected(phrase.id, phrase.textFor(activeLocale)),
-                                )
-                            },
-                            onStopSpeaking = { ttsManager.stop() },
-                            gazeState = emergencySnapshot.gazeState,
-                            gazeSlotPhrases = emergencySnapshot.visiblePhrases,
-                            gazePageIndex = emergencySnapshot.currentPage,
-                            gazeTotalPages = emergencySnapshot.totalPages,
-                            onNextGazePage = { runtime.emergencyGazeDriver.nextPage() },
-                        )
+                    activeDestination == AppDestination.EMERGENCY -> EmergencyMenuScreen(
+                        phrases = vocabData.emergencyPhrases,
+                        locale = activeLocale,
+                        ttsStatus = ttsStatus,
+                        onLocaleSelected = selectLocale,
+                        onPhraseConfirmed = { phrase ->
+                            runtime.controller.onEvent(
+                                LazarusEvent.EmergencyPhraseSelected(phrase.id, phrase.textFor(activeLocale)),
+                            )
+                        },
+                        onStopSpeaking = { ttsManager.stop() },
+                        gazeState = emergencySnapshot.gazeState,
+                        gazeSlotPhrases = emergencySnapshot.visiblePhrases,
+                        gazePageIndex = emergencySnapshot.currentPage,
+                        gazeTotalPages = emergencySnapshot.totalPages,
+                        onNextGazePage = { runtime.emergencyGazeDriver.nextPage() },
+                    )
 
-                        activeDestination == AppDestination.ANALYTICS -> AnalyticsScreen(
-                            state = analyticsUiState,
-                            onSaveCrop = saveDebugCropAction,
-                            onRunBenchmark = { diagnosticsCoordinator.runOnnxBenchmark() },
-                        )
+                    activeDestination == AppDestination.ANALYTICS -> AnalyticsScreen(
+                        state = analyticsUiState,
+                        onSaveCrop = saveDebugCropAction,
+                        onRunBenchmark = { diagnosticsCoordinator.runOnnxBenchmark() },
+                    )
 
-                        activeDestination == AppDestination.SETTINGS -> SettingsScreen(
-                            activeLocale = activeLocale,
-                            ttsStatus = ttsStatus,
-                            diagnosticsState = diagnosticsUiState,
-                            onLocaleSelected = selectLocale,
-                            onOpenRecorder = { recorderOpen = true },
-                            onEnrollClips = { diagnosticsCoordinator.enrollRecordedClips() },
-                            onRecalibrateGaze = { diagnosticsCoordinator.recalibrateGaze() },
-                            onOpenGazePractice = { diagnosticsCoordinator.openGazePractice() },
-                            onEngineModeSelected = { diagnosticsCoordinator.setEngineMode(it) },
-                            onVocabPresetSelected = { diagnosticsCoordinator.setVocabPreset(it) },
-                            onClearSentence = { diagnosticsCoordinator.clearSentence() },
-                        )
-                    }
+                    activeDestination == AppDestination.SETTINGS -> SettingsScreen(
+                        activeLocale = activeLocale,
+                        ttsStatus = ttsStatus,
+                        diagnosticsState = diagnosticsUiState,
+                        onLocaleSelected = selectLocale,
+                        onOpenRecorder = { recorderOpen = true },
+                        onEnrollClips = { diagnosticsCoordinator.enrollRecordedClips() },
+                        onRecalibrateGaze = { diagnosticsCoordinator.recalibrateGaze() },
+                        onOpenGazePractice = { diagnosticsCoordinator.openGazePractice() },
+                        onEngineModeSelected = { diagnosticsCoordinator.setEngineMode(it) },
+                        onVocabPresetSelected = { diagnosticsCoordinator.setVocabPreset(it) },
+                        onClearSentence = { diagnosticsCoordinator.clearSentence() },
+                    )
                 }
             }
         }

@@ -259,10 +259,10 @@ private fun EmergencyHeader(
                         .semantics { contentDescription = "Stop speaking" },
                     containerColor = LazarusColors.ClaySpeakButton,
                     contentColor = LazarusColors.SpeakLabel,
-                    shape = RoundedCornerShape(22.dp),
-                    cornerRadius = 22.dp,
-                    border = BorderStroke(1.dp, LazarusColors.FocusRing),
-                    shadowElevation = 5.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    cornerRadius = 26.dp,
+                    border = null,
+                    shadowElevation = 9.dp,
                     onClick = onStopSpeaking,
                 ) {
                     Row(
@@ -422,14 +422,12 @@ private fun GazePill(
     LazarusClayCard(
         modifier = modifier,
         containerColor = if (active) LazarusColors.ClayCardTop1 else LazarusColors.ClayCardDefault,
-        shape = RoundedCornerShape(20.dp),
-        cornerRadius = 20.dp,
-        border = BorderStroke(
-            if (active) 2.5.dp else 1.dp,
-            if (active) LazarusColors.FocusRing else LazarusColors.Border,
-        ),
+        shape = RoundedCornerShape(22.dp),
+        cornerRadius = 22.dp,
+        // Pure puffy clay at rest; crisp FocusRing outline only while gazed.
+        border = if (active) BorderStroke(3.dp, LazarusColors.FocusRing) else null,
         pressed = pressed,
-        shadowElevation = 5.dp,
+        shadowElevation = if (active) 9.dp else 6.dp,
         onClick = {
             pulse()
             onClick()
@@ -491,7 +489,7 @@ private fun GazePill(
                     Text(
                         text = label,
                         color = LazarusColors.FocusRing,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         softWrap = false,
@@ -509,9 +507,9 @@ private fun GazePill(
                     Text(
                         text = detail,
                         color = LazarusColors.PrimaryText,
-                        fontSize = 13.sp,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
-                        lineHeight = 16.sp,
+                        lineHeight = 18.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -581,20 +579,20 @@ private fun EmergencyScrollButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val container = if (enabled) LazarusColors.ClayCardDefault else LazarusColors.SolidPanel
+    val container = if (enabled) LazarusColors.ClayCardTop1 else LazarusColors.ClayCardDefault
     val content = if (enabled) LazarusColors.PrimaryText else LazarusColors.SecondaryText
-    val border = if (enabled) BorderStroke(2.dp, LazarusColors.FocusRing) else BorderStroke(1.dp, LazarusColors.Border)
+    // Pure puffy borderless 3D clay pill.
     LazarusClayCard(
         modifier = modifier
-            .heightIn(min = 58.dp)
+            .heightIn(min = 62.dp)
             .semantics { contentDescription = contentDesc },
         containerColor = container,
         contentColor = content,
-        shape = RoundedCornerShape(22.dp),
-        cornerRadius = 22.dp,
-        border = border,
+        shape = RoundedCornerShape(28.dp),
+        cornerRadius = 28.dp,
+        border = null,
         enabled = enabled,
-        shadowElevation = 6.dp,
+        shadowElevation = if (enabled) 9.dp else 2.dp,
         onClick = onClick,
     ) {
         Row(
@@ -613,7 +611,7 @@ private fun EmergencyScrollButton(
             Text(
                 text = text,
                 color = content,
-                fontSize = 17.sp,
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -640,8 +638,8 @@ private fun EmergencyPhraseCard(
     val border = when {
         isCurrentlySpoken && isUrgent -> BorderStroke(3.dp, LazarusColors.SosText)
         isCurrentlySpoken -> BorderStroke(3.dp, LazarusColors.FocusRing)
-        isUrgent -> BorderStroke(1.5.dp, LazarusColors.SosText.copy(alpha = 0.55f))
-        else -> BorderStroke(1.dp, LazarusColors.Border)
+        // Borderless soft puffy 3D clay at rest (no flat wireframe boxes).
+        else -> null
     }
     val (pressed, pulse) = rememberClayPulse(autoTrigger = isCurrentlySpoken)
 
@@ -649,11 +647,11 @@ private fun EmergencyPhraseCard(
         modifier = Modifier.fillMaxWidth().heightIn(min = EmergencyCardMinHeight),
         containerColor = container,
         contentColor = LazarusColors.PrimaryText,
-        shape = RoundedCornerShape(22.dp),
-        cornerRadius = 22.dp,
+        shape = RoundedCornerShape(26.dp),
+        cornerRadius = 26.dp,
         border = border,
         pressed = pressed,
-        shadowElevation = 6.dp,
+        shadowElevation = 9.dp,
         onClick = {
             pulse()
             onClick()
