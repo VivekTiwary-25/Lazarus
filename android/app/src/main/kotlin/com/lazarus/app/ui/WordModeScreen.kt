@@ -19,27 +19,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Emergency
-import androidx.compose.material.icons.rounded.Face
-import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Videocam
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.VideocamOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,12 +44,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lazarus.app.MainActivity
@@ -60,12 +55,12 @@ import com.lazarus.app.data.VocabRepository
 import com.lazarus.app.ui.components.FaceOverlayCanvas
 import com.lazarus.app.ui.components.FrontCameraView
 import com.lazarus.app.ui.components.GazeCalibrationOverlay
+import com.lazarus.app.ui.components.HeroRetryHintPill
 import com.lazarus.app.ui.components.HeroSentenceBar
 import com.lazarus.app.ui.components.HeroTop3CandidateRow
+import com.lazarus.app.ui.components.IdleFaceMeshIllustration
+import com.lazarus.app.ui.components.LazarusClayButton
 import com.lazarus.app.ui.components.LazarusClayCard
-import com.lazarus.app.ui.components.LazarusGlassBar
-import com.lazarus.app.ui.components.LearningLipsMeterCard
-import com.lazarus.app.ui.components.LocaleSelectorPill
 import com.lazarus.app.ui.components.NotSureRejectionBanner
 import com.lazarus.app.ui.theme.LazarusColors
 import com.lazarus.contracts.FrameTelemetry
@@ -80,6 +75,8 @@ data class VisionDebugSummary(
     val isCapturing: Boolean = false,
     val lastClipSummary: String? = null,
     val savedCropMessage: String? = null,
+    val lastClipFrameCount: Int? = null,
+    val lastClipPeakMotion: Float? = null,
 )
 
 internal fun sosBarContentDescription(): String = "SOS Call nurse"
@@ -87,6 +84,17 @@ internal fun sosBarContentDescription(): String = "SOS Call nurse"
 internal fun holdToMouthContentDescription(isCapturing: Boolean): String =
     if (isCapturing) "Capturing lip motion" else "Hold to mouth word"
 
+/**
+ * Clean patient-facing Word Mode:
+ * 1. One big camera panel (idle face-mesh illustration -> live camera + calm overlay, with
+ *    Retry hint at the top and the Top-3 clay cards at the bottom so face/eyes/lips stay visible).
+ * 2. Sentence bar + Undo + big Speak button.
+ * 3. Rose clay SOS bar (ONLY opens the Emergency menu).
+ *
+ * Debug telemetry (fps/latency, crop saving, ROI thumbnail, clip readouts, language switcher,
+ * learning meter) intentionally lives outside this screen. Locale/debug callbacks are kept for
+ * caller compatibility.
+ */
 @Composable
 fun WordModeScreen(
     uiState: LazarusUiState,
@@ -98,10 +106,10 @@ fun WordModeScreen(
     enrolledWordsCount: Int,
     onRequestCameraPermission: () -> Unit,
     onCameraImage: (ImageProxy) -> Unit,
-    onSaveDebugCrops: () -> Unit,
-    onManualHoldStart: () -> Unit,
-    onManualHoldEnd: () -> Unit,
-    onLocaleSelected: (SupportedLocale) -> Unit,
+    onSaveDebugCrops: () -> Unit = {},
+    onManualHoldStart: () -> Unit = {},
+    onManualHoldEnd: () -> Unit = {},
+    onLocaleSelected: (SupportedLocale) -> Unit = {},
     onCandidateTapped: (candidateIndex: Int) -> Unit,
     onRetryTapped: () -> Unit,
     onDismissNotSure: () -> Unit,
@@ -109,39 +117,57 @@ fun WordModeScreen(
     onUndo: () -> Unit,
     onSpeakTap: () -> Unit,
     onOpenSosMenu: () -> Unit,
-    onOpenRecorder: () -> Unit,
+    onOpenRecorder: () -> Unit = {},
     modifier: Modifier = Modifier,
+    cameraActive: Boolean = false,
+    onStartCamera: () -> Unit = {},
+    onStopCamera: () -> Unit = {},
+    onOpenSettings: () -> Unit = onOpenRecorder,
 ) {
-    val lipsOk = uiState.lipsTracked
-    val eyesOk = uiState.eyesTracked
     val isGazeConfirming = uiState.fsmState == LazarusFsmState.GAZE_CONFIRMING
+    val isCalibrating = uiState.fsmState == LazarusFsmState.CALIBRATING
+    val isCapturingLips = uiState.fsmState == LazarusFsmState.CAPTURING_WORD || visionDebug.isCapturing
+    val showCandidates = isGazeConfirming || uiState.top3Candidates.isNotEmpty()
     val frameAspect = if (visionStats.analysisWidth > 0 && visionStats.analysisHeight > 0) {
         visionStats.analysisWidth.toFloat() / visionStats.analysisHeight.toFloat()
     } else {
         3f / 4f
     }
+    val panelShape = RoundedCornerShape(26.dp)
+    val liveCamera = cameraActive && cameraGranted
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        modifier = modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 1. ONE BIG CAMERA PANEL — live camera is NEVER wrapped in Haze/glass (SurfaceView / PERFORMANCE mode).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .heightIn(min = 260.dp)
+                .clip(panelShape)
+                .background(if (liveCamera) LazarusColors.PrimaryText else LazarusColors.SolidPanel)
+                .border(
+                    width = if (liveCamera && isCapturingLips) 3.dp else 2.dp,
+                    color = if (liveCamera && isCapturingLips) LazarusColors.FocusRing else LazarusColors.Border,
+                    shape = panelShape,
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            // Live Camera Feed Card — NEVER wrapped in Haze/glass so PreviewView stays SurfaceView / PERFORMANCE mode.
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.68f)
-                    .heightIn(min = 168.dp)
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(LazarusColors.PrimaryText)
-                    .border(
-                        width = if (visionDebug.isCapturing) 2.5.dp else 1.5.dp,
-                        color = if (visionDebug.isCapturing) LazarusColors.FocusRing else LazarusColors.Border,
-                        shape = RoundedCornerShape(20.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (cameraGranted) {
+            when {
+                !cameraActive -> IdleFaceMeshIllustration(
+                    onStartCamera = { if (cameraGranted) onStartCamera() else onRequestCameraPermission() },
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                !cameraGranted -> CameraPermissionPrompt(
+                    onRequestCameraPermission = onRequestCameraPermission,
+                    onNotNow = onStopCamera,
+                    modifier = Modifier.fillMaxSize(),
+                )
+
+                else -> {
                     FrontCameraView(
                         onImage = onCameraImage,
                         modifier = Modifier.fillMaxSize(),
@@ -149,420 +175,320 @@ fun WordModeScreen(
                     FaceOverlayCanvas(
                         telemetry = telemetry,
                         frameAspect = frameAspect,
-                        showMouthCropPreview = true,
+                        showMouthCropPreview = false,
+                        showStatusBadge = false,
+                        showFaceBox = false,
+                        isListeningLips = uiState.fsmState.isLipVadEnabled,
+                        isCapturingLips = isCapturingLips,
+                        gazeState = uiState.gazeState,
+                        isGazeConfirming = isGazeConfirming,
                         modifier = Modifier.fillMaxSize(),
                     )
 
-                    // Top-right opaque SolidPanel telemetry capsules (never translucent dark patches)
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (visionStats.fps > 0f) {
-                            Text(
-                                text = "${visionStats.delegate} %.0ffps · %dms".format(
-                                    visionStats.fps,
-                                    visionStats.medianLatencyMs,
-                                ),
-                                color = LazarusColors.PrimaryText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                softWrap = false,
+                    if (isCalibrating) {
+                        GazeCalibrationOverlay(
+                            step = uiState.calibrationStep,
+                            progress = uiState.calibrationProgress,
+                            faceDetected = uiState.faceDetected,
+                            onSkip = onSkipCalibration,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        val notSureVisible = uiState.notSureReason != null
+
+                        // Top-center slot: Not-sure banner OR Retry hint (right where the user looks UP).
+                        if (notSureVisible || showCandidates) {
+                            Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(LazarusColors.SolidPanel)
-                                    .border(1.dp, LazarusColors.Border, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LazarusColors.SolidPanel)
-                                .border(1.dp, LazarusColors.FocusRing, RoundedCornerShape(10.dp))
-                                .semantics {
-                                    contentDescription = "Save mouth crops"
-                                    role = Role.Button
-                                }
-                                .clickable(role = Role.Button, onClick = onSaveDebugCrops)
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CameraAlt,
-                                contentDescription = null,
-                                tint = LazarusColors.FocusRing,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "Save Crop",
-                                color = LazarusColors.PrimaryText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-
-                    // Bottom-left opaque status pill (colour + icon + word, never colour alone)
-                    val energy = telemetry?.lipMotionEnergy ?: 0f
-                    val faceLockedListening = lipsOk && eyesOk && !visionDebug.isCapturing
-                    val statusBg = when {
-                        visionDebug.isCapturing -> LazarusColors.ClaySpeakButton
-                        faceLockedListening -> LazarusColors.StatusLockedBg
-                        else -> LazarusColors.SolidPanel
-                    }
-                    val statusFg = when {
-                        visionDebug.isCapturing -> LazarusColors.SpeakLabel
-                        faceLockedListening -> LazarusColors.StatusLockedText
-                        else -> LazarusColors.PrimaryText
-                    }
-                    val statusBorder = when {
-                        visionDebug.isCapturing -> LazarusColors.FocusRing
-                        faceLockedListening -> LazarusColors.MintBorder
-                        else -> LazarusColors.Border
-                    }
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(10.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(statusBg)
-                            .border(1.dp, statusBorder, RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                imageVector = when {
-                                    visionDebug.isCapturing -> Icons.Rounded.FiberManualRecord
-                                    faceLockedListening -> Icons.Rounded.CheckCircle
-                                    else -> Icons.Rounded.Face
-                                },
-                                contentDescription = null,
-                                tint = statusFg,
-                                modifier = Modifier.size(13.dp),
-                            )
-                            Text(
-                                text = when {
-                                    visionDebug.isCapturing -> "MOUTHING · ${visionDebug.vadStatus}"
-                                    faceLockedListening -> "FACE LOCKED · LISTENING"
-                                    else -> "VAD %.3f · ${visionDebug.vadStatus}".format(energy)
-                                },
-                                color = statusFg,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        val note = visionDebug.savedCropMessage ?: visionDebug.lastClipSummary
-                        if (note != null) {
-                            Text(
-                                text = note,
-                                color = statusFg,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                } else {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(10.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = LazarusColors.SolidPanel,
-                        border = BorderStroke(1.dp, LazarusColors.Border),
-                        tonalElevation = 0.dp,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                            modifier = Modifier.padding(18.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Videocam,
-                                contentDescription = null,
-                                tint = LazarusColors.FocusRing,
-                                modifier = Modifier.size(34.dp),
-                            )
-                            Text(
-                                text = "Front camera needed for lip & gaze tracking",
-                                color = LazarusColors.PrimaryText,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                textAlign = TextAlign.Center,
-                            )
-                            Text(
-                                text = "All video stays 100% on-device. Nothing is uploaded or recorded unless you use Data Recorder.",
-                                color = LazarusColors.SecondaryText,
-                                fontSize = 13.sp,
-                                textAlign = TextAlign.Center,
-                            )
-                            Button(
-                                onClick = onRequestCameraPermission,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = LazarusColors.ClaySpeakButton,
-                                    contentColor = LazarusColors.SpeakLabel,
-                                ),
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp, start = 12.dp, end = 12.dp),
+                                contentAlignment = Alignment.TopCenter,
                             ) {
-                                Text("Allow Camera", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Status row: Lips ✓ Eyes ✓ + Hold-to-Mouth fallback + Language pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val trackingReady = lipsOk && eyesOk
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (trackingReady) LazarusColors.StatusLockedBg else LazarusColors.SolidPanel)
-                            .border(
-                                1.dp,
-                                if (trackingReady) LazarusColors.MintBorder else LazarusColors.Border,
-                                CircleShape,
-                            )
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = if (trackingReady) {
-                                Icons.Rounded.CheckCircle
-                            } else {
-                                Icons.Rounded.RadioButtonUnchecked
-                            },
-                            contentDescription = null,
-                            tint = if (trackingReady) LazarusColors.StatusLockedText else LazarusColors.SecondaryText,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = if (lipsOk) "Lips ✓" else "Lips ·",
-                            color = if (lipsOk) LazarusColors.StatusLockedText else LazarusColors.SecondaryText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            text = if (eyesOk) "Eyes ✓" else "Eyes ·",
-                            color = if (eyesOk) LazarusColors.StatusLockedText else LazarusColors.SecondaryText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                    }
-
-                    // Manual Hold-to-Mouth fallback button (opaque disabled state, icon + word)
-                    val holdBg = when {
-                        isGazeConfirming -> LazarusColors.ClayCardDefault
-                        visionDebug.isCapturing -> LazarusColors.ClaySpeakButton
-                        else -> LazarusColors.SolidPanel
-                    }
-                    val holdFg = when {
-                        isGazeConfirming -> LazarusColors.SecondaryText
-                        visionDebug.isCapturing -> LazarusColors.SpeakLabel
-                        else -> LazarusColors.PrimaryText
-                    }
-                    val holdBorder = when {
-                        visionDebug.isCapturing -> LazarusColors.FocusRing
-                        else -> LazarusColors.Border
-                    }
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(holdBg)
-                            .border(1.dp, holdBorder, CircleShape)
-                            .semantics {
-                                contentDescription = holdToMouthContentDescription(visionDebug.isCapturing)
-                                role = Role.Button
-                                if (isGazeConfirming) disabled()
-                            }
-                            .pointerInput(isGazeConfirming, onManualHoldStart, onManualHoldEnd) {
-                                if (!isGazeConfirming) {
-                                    detectTapGestures(
-                                        onPress = {
-                                            onManualHoldStart()
-                                            try {
-                                                tryAwaitRelease()
-                                            } finally {
-                                                onManualHoldEnd()
-                                            }
-                                        },
+                                if (notSureVisible) {
+                                    NotSureRejectionBanner(
+                                        reason = uiState.notSureReason,
+                                        onDismiss = onDismissNotSure,
+                                    )
+                                } else {
+                                    HeroRetryHintPill(
+                                        gazeState = uiState.gazeState,
+                                        isGazeConfirming = isGazeConfirming,
+                                        onTapRetry = onRetryTapped,
                                     )
                                 }
                             }
-                            .padding(horizontal = 6.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (visionDebug.isCapturing) {
-                                Icons.Rounded.RecordVoiceOver
-                            } else {
-                                Icons.Rounded.TouchApp
-                            },
-                            contentDescription = null,
-                            tint = holdFg,
-                            modifier = Modifier.size(13.dp),
-                        )
-                        Text(
-                            text = if (visionDebug.isCapturing) "Capturing…" else "Hold Mouth",
-                            color = holdFg,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
+                        }
 
-                LocaleSelectorPill(selected = uiState.locale, onSelect = onLocaleSelected)
-            }
-
-            // Hero Top-3 + Sentence + Learning meter (compact vertical spacing to keep smoke controls above the fold)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1.32f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (enrolledWordsCount == 0 && uiState.fsmState != LazarusFsmState.CALIBRATING) {
-                    LazarusGlassBar(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics {
-                                contentDescription = "No words enrolled yet. Open Data Recorder or Diagnostics to enroll."
-                                role = Role.Button
-                            }
-                            .clickable(role = Role.Button, onClick = onOpenRecorder),
-                        shape = RoundedCornerShape(14.dp),
-                        blurRadius = 16.dp,
-                    ) {
-                        Row(
+                        // Bottom slot: Top-3 cards (LEFT=Top-2 / CENTRE=Top-1 / RIGHT=Top-3) or calm status pill.
+                        Box(
                             modifier = Modifier
+                                .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                .padding(10.dp),
+                            contentAlignment = Alignment.BottomCenter,
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Info,
-                                contentDescription = null,
-                                tint = LazarusColors.FocusRing,
-                                modifier = Modifier.size(18.dp),
+                            when {
+                                showCandidates -> HeroTop3CandidateRow(
+                                    candidates = uiState.top3Candidates,
+                                    gazeState = uiState.gazeState,
+                                    isGazeConfirming = isGazeConfirming,
+                                    onTapCandidate = onCandidateTapped,
+                                    onTapRetry = onRetryTapped,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    confirmedWordCount = uiState.sentenceWords.size,
+                                    showRetryHint = false,
+                                )
+
+                                uiState.fsmState == LazarusFsmState.INFERRING -> CameraStatusPill(
+                                    text = "Reading lips…",
+                                )
+
+                                enrolledWordsCount == 0 -> CameraStatusPill(
+                                    text = "No words enrolled — open Settings",
+                                    onClick = onOpenSettings,
+                                )
+                            }
+                        }
+
+                        // Top-left: manual hold-to-mouth fallback (only while lip V-VAD is listening).
+                        if (uiState.fsmState.isLipVadEnabled && !notSureVisible && !showCandidates) {
+                            HoldToMouthButton(
+                                isCapturing = visionDebug.isCapturing,
+                                onManualHoldStart = onManualHoldStart,
+                                onManualHoldEnd = onManualHoldEnd,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(10.dp),
                             )
-                            Text(
-                                text = "No words enrolled yet — record in Recorder or open Settings → Enroll",
-                                color = LazarusColors.PrimaryText,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                        }
+
+                        // Top-right: small unobtrusive Stop Camera button (tap-only; hidden while calibrating).
+                        if (!notSureVisible) {
+                            LazarusClayCard(
+                                onClick = onStopCamera,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                                    .size(44.dp)
+                                    .semantics {
+                                        contentDescription = "Stop camera"
+                                        role = Role.Button
+                                    },
+                                containerColor = LazarusColors.SolidPanel,
+                                contentColor = LazarusColors.PrimaryText,
+                                shape = RoundedCornerShape(14.dp),
+                                cornerRadius = 14.dp,
+                                border = BorderStroke(1.dp, LazarusColors.Border),
+                                shadowElevation = 4.dp,
+                            ) {
+                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.VideocamOff,
+                                        contentDescription = null,
+                                        tint = LazarusColors.PrimaryText,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
-                if (uiState.notSureReason != null) {
-                    NotSureRejectionBanner(
-                        reason = uiState.notSureReason,
-                        onDismiss = onDismissNotSure,
-                    )
-                }
-                HeroTop3CandidateRow(
-                    candidates = uiState.top3Candidates,
-                    gazeState = uiState.gazeState,
-                    isGazeConfirming = isGazeConfirming,
-                    onTapCandidate = onCandidateTapped,
-                    onTapRetry = onRetryTapped,
-                    confirmedWordCount = uiState.sentenceWords.size,
-                )
-                HeroSentenceBar(
-                    sentenceWords = uiState.sentenceWords,
-                    localizedPreview = VocabRepository.formatSentenceForLocale(uiState.sentenceWords, uiState.locale),
-                    locale = uiState.locale,
-                    canUndo = uiState.canUndo,
-                    isSpeaking = uiState.isSpeaking,
-                    speakChipGazeProgress = speakChipGazeProgress,
-                    onUndo = onUndo,
-                    onSpeakTap = onSpeakTap,
-                )
-                LearningLipsMeterCard(stats = uiState.learningStats)
-            }
-
-            // Full-width calm clinical SOS bar -> ONLY opens Emergency Phrase Menu
-            LazarusClayCard(
-                onClick = onOpenSosMenu,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .semantics {
-                        contentDescription = sosBarContentDescription()
-                        role = Role.Button
-                    },
-                shape = RoundedCornerShape(16.dp),
-                cornerRadius = 16.dp,
-                containerColor = LazarusColors.SosContainer,
-                contentColor = LazarusColors.SosText,
-                border = BorderStroke(1.5.dp, LazarusColors.SosText.copy(alpha = 0.70f)),
-                shadowElevation = 2.dp,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Emergency,
-                        contentDescription = null,
-                        tint = LazarusColors.SosText,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "SOS · Call nurse",
-                        color = LazarusColors.SosText,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
             }
         }
 
-        if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
-            GazeCalibrationOverlay(
-                step = uiState.calibrationStep,
-                progress = uiState.calibrationProgress,
-                faceDetected = uiState.faceDetected,
-                onSkip = onSkipCalibration,
+        // 2. Sentence bar + Undo + big Speak button (word picks never speak).
+        HeroSentenceBar(
+            sentenceWords = uiState.sentenceWords,
+            localizedPreview = VocabRepository.formatSentenceForLocale(uiState.sentenceWords, uiState.locale),
+            locale = uiState.locale,
+            canUndo = uiState.canUndo,
+            isSpeaking = uiState.isSpeaking,
+            speakChipGazeProgress = speakChipGazeProgress,
+            onUndo = onUndo,
+            onSpeakTap = onSpeakTap,
+        )
+
+        // 3. Chunky rose clay SOS bar -> ONLY opens the Emergency Phrase Menu.
+        LazarusClayCard(
+            onClick = onOpenSosMenu,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .semantics {
+                    contentDescription = sosBarContentDescription()
+                    role = Role.Button
+                },
+            shape = RoundedCornerShape(22.dp),
+            cornerRadius = 22.dp,
+            containerColor = LazarusColors.SosContainer,
+            contentColor = LazarusColors.SosText,
+            border = BorderStroke(1.5.dp, LazarusColors.SosText.copy(alpha = 0.70f)),
+            shadowElevation = 5.dp,
+        ) {
+            Row(
                 modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Emergency,
+                    contentDescription = null,
+                    tint = LazarusColors.SosText,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "SOS · Call nurse",
+                    color = LazarusColors.SosText,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraPermissionPrompt(
+    onRequestCameraPermission: () -> Unit,
+    onNotNow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .background(LazarusColors.SolidPanel)
+            .padding(horizontal = 22.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Videocam,
+            contentDescription = null,
+            tint = LazarusColors.FocusRing,
+            modifier = Modifier.size(36.dp),
+        )
+        Text(
+            text = "Front camera needed for lip & gaze tracking",
+            color = LazarusColors.PrimaryText,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            text = "All video stays on this device. Nothing is uploaded or recorded unless you use Data Recorder.",
+            color = LazarusColors.SecondaryText,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+        )
+        LazarusClayButton(
+            text = "Allow Camera",
+            onClick = onRequestCameraPermission,
+            modifier = Modifier.widthIn(min = 200.dp),
+            icon = Icons.Rounded.Videocam,
+        )
+        TextButton(onClick = onNotNow) {
+            Text(
+                text = "Not now",
+                color = LazarusColors.SecondaryText,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
             )
         }
+    }
+}
+
+/** Opaque SolidPanel capsule shown in the camera panel's bottom slot (static, no idle motion). */
+@Composable
+private fun CameraStatusPill(
+    text: String,
+    onClick: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 44.dp)
+            .then(
+                if (onClick != null) {
+                    Modifier
+                        .clip(shape)
+                        .clickable(role = Role.Button, onClick = onClick)
+                } else {
+                    Modifier
+                },
+            ),
+        shape = shape,
+        color = LazarusColors.SolidPanel,
+        contentColor = LazarusColors.PrimaryText,
+        border = BorderStroke(1.dp, LazarusColors.Border),
+        tonalElevation = 0.dp,
+        shadowElevation = 4.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .heightIn(min = 44.dp)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Info,
+                contentDescription = null,
+                tint = LazarusColors.FocusRing,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = text,
+                color = LazarusColors.PrimaryText,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+            )
+        }
+    }
+}
+
+/** Press-and-hold manual mouthing fallback for when automatic lip V-VAD misses a word. */
+@Composable
+private fun HoldToMouthButton(
+    isCapturing: Boolean,
+    onManualHoldStart: () -> Unit,
+    onManualHoldEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .clip(shape)
+            .background(if (isCapturing) LazarusColors.ClaySpeakButton else LazarusColors.SolidPanel)
+            .border(1.dp, if (isCapturing) LazarusColors.FocusRing else LazarusColors.Border, shape)
+            .semantics {
+                contentDescription = holdToMouthContentDescription(isCapturing)
+                role = Role.Button
+            }
+            .pointerInput(onManualHoldStart, onManualHoldEnd) {
+                detectTapGestures(
+                    onPress = {
+                        onManualHoldStart()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            onManualHoldEnd()
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = if (isCapturing) Icons.Rounded.RecordVoiceOver else Icons.Rounded.TouchApp,
+            contentDescription = null,
+            tint = if (isCapturing) LazarusColors.SpeakLabel else LazarusColors.PrimaryText,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -593,6 +519,8 @@ fun WordModeScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    // Step 2 has no external camera-session owner, so it keeps its own start/stop state.
+    var cameraActive by rememberSaveable { mutableStateOf(false) }
     // MainActivity still owns a mutable state list; HeroSentenceBar memoizes by list equality.
     val sentenceSnapshot = sentenceWords.toList()
     WordModeScreen(
@@ -631,5 +559,8 @@ fun WordModeScreen(
             context.startActivity(Intent(context, MainActivity::class.java).putExtra("start_mode", "recorder"))
         },
         modifier = modifier,
+        cameraActive = cameraActive,
+        onStartCamera = { cameraActive = true },
+        onStopCamera = { cameraActive = false },
     )
 }
