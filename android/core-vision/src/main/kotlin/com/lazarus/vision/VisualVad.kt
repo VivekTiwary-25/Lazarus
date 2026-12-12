@@ -24,6 +24,7 @@ class VisualVad(
     val minClipPeakEnergy: Float = DEFAULT_MIN_CLIP_PEAK_ENERGY,
     val warmupFrames: Int = DEFAULT_WARMUP_FRAMES,
     val maxClipBrightnessJump: Float = DEFAULT_MAX_CLIP_BRIGHTNESS_JUMP,
+    val faceLossGraceFrames: Int = DEFAULT_FACE_LOSS_GRACE_FRAMES,
 ) {
     private data class BufferedFrame(
         val timestampMs: Long,
@@ -46,6 +47,7 @@ class VisualVad(
     private var consecutiveActive = 0
     private var activeBurstPeak = 0f
     private var consecutiveBelow = 0
+    private var consecutiveFaceLost = 0
     private var warmupRemaining = warmupFrames.coerceAtLeast(0)
     private var capturing = false
     private var manualMode = false
@@ -60,6 +62,7 @@ class VisualVad(
         consecutiveActive = 0
         activeBurstPeak = 0f
         consecutiveBelow = 0
+        consecutiveFaceLost = 0
         warmupRemaining = warmupFrames.coerceAtLeast(0)
         capturing = false
         manualMode = false
@@ -76,6 +79,7 @@ class VisualVad(
         consecutiveActive = 0
         activeBurstPeak = 0f
         consecutiveBelow = 0
+        consecutiveFaceLost = 0
         warmupRemaining = 0
     }
 
@@ -95,6 +99,7 @@ class VisualVad(
         lipMotionEnergy: Float,
         autoTriggerEnabled: Boolean = true,
     ): VadEvent {
+        consecutiveFaceLost = 0
         val frame = BufferedFrame(timestampMs, mouthCrop96, articulatory128, lipMotionEnergy)
 
         if (!capturing) {
@@ -167,6 +172,11 @@ class VisualVad(
     }
 
     fun onFaceLost(): VadEvent {
+        consecutiveFaceLost++
+        if (consecutiveFaceLost <= faceLossGraceFrames.coerceAtLeast(0)) {
+            return if (capturing) VadEvent.Capturing(activeFrames.size, 0f) else VadEvent.Idle
+        }
+        consecutiveFaceLost = 0
         if (!capturing) {
             preRoll.clear()
             consecutiveAbove = 0
@@ -293,5 +303,6 @@ class VisualVad(
         const val DEFAULT_MIN_CLIP_PEAK_ENERGY = 0.125f
         const val DEFAULT_WARMUP_FRAMES = 15
         const val DEFAULT_MAX_CLIP_BRIGHTNESS_JUMP = 30f
+        const val DEFAULT_FACE_LOSS_GRACE_FRAMES = 3
     }
 }

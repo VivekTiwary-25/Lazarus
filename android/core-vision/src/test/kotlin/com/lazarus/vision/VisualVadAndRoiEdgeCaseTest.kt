@@ -149,8 +149,8 @@ class VisualVadAndRoiEdgeCaseTest {
         assertEquals(VisualVad.VadEvent.Idle, vad.feed(16L, steadyCrop, art, 0.25f))
         assertTrue(vad.feed(17L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
 
-        // onFaceLost resets warmup to 15 frames again.
-        vad.onFaceLost()
+        // Sustained face loss (> 3 grace frames) resets warmup to 15 frames again.
+        repeat(4) { vad.onFaceLost() }
         for (i in 20 until 35) {
             assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), steadyCrop, art, 0.65f))
         }
@@ -162,6 +162,67 @@ class VisualVadAndRoiEdgeCaseTest {
         assertEquals(VisualVad.VadEvent.Idle, vad.feed(55L, steadyCrop, art, 0.25f))
         assertEquals(VisualVad.VadEvent.Idle, vad.feed(56L, steadyCrop, art, 0.25f))
         assertTrue(vad.feed(57L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
+    }
+
+    @Test
+    fun briefFaceLossWithinGraceDoesNotAbortCaptureOrResetWarmup() {
+        val vad = VisualVad(
+            preRollFrames = 4,
+            startTriggerFrames = 3,
+            endSilenceFrames = 4,
+            minClipFrames = 8,
+            targetPadFrames = 0,
+            warmupFrames = 15,
+            faceLossGraceFrames = 3,
+            maxClipBrightnessJump = 0f,
+        )
+        val steadyCrop = ByteArray(VsrDimensions.MOUTH_ROI_SIZE * VsrDimensions.MOUTH_ROI_SIZE) { 130.toByte() }
+        val art = FloatArray(VsrDimensions.ARTICULATORY_DIM)
+
+        // Drain initial 15-frame warmup.
+        for (i in 0 until 15) {
+            assertEquals(VisualVad.VadEvent.Idle, vad.feed(i.toLong(), steadyCrop, art, 0.01f))
+        }
+
+        // 3 brief face-loss frames while idle must NOT re-arm the 15-frame warmup.
+        repeat(3) { assertEquals(VisualVad.VadEvent.Idle, vad.onFaceLost()) }
+
+        // Next 3 high-energy frames should immediately start capture (no 15-frame warmup wait).
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(20L, steadyCrop, art, 0.25f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(21L, steadyCrop, art, 0.25f))
+        assertTrue(vad.feed(22L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
+        assertTrue(vad.isCapturing)
+
+        // 3 brief face-loss frames mid-capture keep capturing without finalizing or aborting.
+        repeat(3) {
+            assertTrue(vad.onFaceLost() is VisualVad.VadEvent.Capturing)
+            assertTrue(vad.isCapturing)
+        }
+
+        // Face returns and utterance completes cleanly.
+        assertTrue(vad.feed(26L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.Capturing)
+        assertTrue(vad.feed(27L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.Capturing)
+        var ready: VisualVad.VadEvent = VisualVad.VadEvent.Idle
+        for (t in 28L..31L) {
+            ready = vad.feed(t, steadyCrop, art, 0.01f)
+        }
+        assertTrue("Expected ClipReady after brief dropout, got $ready", ready is VisualVad.VadEvent.ClipReady)
+        assertFalse(vad.isCapturing)
+
+        // 4 consecutive face-loss frames DO finalize an active capture and re-arm warmup.
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(40L, steadyCrop, art, 0.25f))
+        assertEquals(VisualVad.VadEvent.Idle, vad.feed(41L, steadyCrop, art, 0.25f))
+        assertTrue(vad.feed(42L, steadyCrop, art, 0.25f) is VisualVad.VadEvent.SpeechStarted)
+        for (t in 43L..48L) vad.feed(t, steadyCrop, art, 0.25f)
+        repeat(3) { assertTrue(vad.onFaceLost() is VisualVad.VadEvent.Capturing) }
+        val finalized = vad.onFaceLost()
+        assertTrue("4th lost frame must finalize capture, got $finalized", finalized is VisualVad.VadEvent.ClipReady)
+        assertFalse(vad.isCapturing)
+
+        // Warmup is now armed for 15 frames again.
+        for (t in 60L until 75L) {
+            assertEquals(VisualVad.VadEvent.Idle, vad.feed(t, steadyCrop, art, 0.60f))
+        }
     }
 
     @Test

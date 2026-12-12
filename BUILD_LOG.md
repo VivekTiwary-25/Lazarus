@@ -1,6 +1,19 @@
-# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 13:25 IST)
+# Lazarus Build Log & Venue Handoff (Dec 12, 2026 — 15:30 IST)
 
-### Branch `fix/live-word-mode-vvad-oov` (Venue Live Tuning & Stabilization — Installed on RMX3392)
+### Branch `fix/face-lock` (off `ui/redesign-v2-final` `1068a25` — Built & Verified, Pending USB Reconnect for Live FPS + Install)
+- **Root cause fixed (Round 2 judge demo log `%TEMP%\judge_round2.log`):**
+  - `FaceLandmarkerEngine.kt` previously ran `.setNumFaces(1)` + `firstOrNull()`, so bystanders walking behind caused single-face ping-pong (`dyaw = 28°–57.5°` in `< 0.5 s`), cross-person velocity spikes (`peak = 0.94–1.77`), `21/54 (38.9%)` V-VAD discards, and repeated 15-frame warmup resets on 1-frame drops.
+- **What changed (zero `:core-contracts`, `:core-gaze`, `:core-vsr`, `:core-lm`, UI, or locked-rule changes):**
+  - `PrimaryFaceLock.kt` (`:core-vision`, pure Kotlin): locks onto the largest, most central foreground face (`minFaceHeightNorm = 0.14f`), tracks across MediaPipe multi-face index reorders (`maxLockCenterDist = 0.18f`, `sizeRatio ∈ [0.55, 1.80]`), rejects distant/side bystanders from hijacking, and unlocks after `5` consecutive missed frames with `faceSwitched = true`.
+  - `FaceLandmarkerEngine.kt`: `.setNumFaces(DEFAULT_NUM_FACES)` (`4`), selects locked face via `PrimaryFaceLock`, indexes `faceLandmarks`, `faceBlendshapes`, AND `facialTransformationMatrixes` by `selectedIndex`, holds `articulatoryExtractor`/`dotFilters` across brief `<= 3`-frame drops (resets on `> 3` drops or `faceSwitched = true`), and logs `num_faces=4 faces=detected/selected` in `LAZARUS_VISION`.
+  - `VisualVad.kt`: `faceLossGraceFrames = 3` so 1–3 missed frames never abort an active capture or re-arm the 15-frame warmup; `>= 4` missed frames finalize and re-arm warmup.
+  - `OfflineTtsManager.kt`: 1-line `AudioTrack` state/playState guard before `playbackHeadPosition` to prevent non-fatal `IllegalStateException` during rapid Emergency WAV overlaps.
+- **Verification:** `346/346` Gradle unit tests PASS (`app: 196`, `core-contracts: 1`, `core-gaze: 46`, `core-lm: 10`, `core-usb: 1`, `core-vision: 33`, `core-vsr: 59`, including 5 new `PrimaryFaceLockTest` + 1 new grace-period `VisualVad` test), `6/6` `demo_preflight.py --repo-only --apk` PASS (both `.task` and `.onnx` uncompressed). Staged APK: `%TEMP%\lazarus-fix-face-lock-debug.apk`.
+- **Phone status (`RMX3392` / `EILZRCFQLZIZ6H6P`):** Currently unplugged (on tripod for extra Train takes). **Live GPU fps with `numFaces=4` (fallback to `3` if `< 20 fps`) and `adb install -r` are pending USB reconnect** — not yet installed or fps-measured on device.
+
+---
+
+### Branch `fix/live-word-mode-vvad-oov` (Venue Live Tuning & Stabilization — Tagged `checkpoint-1430`)
 - **What changed (zero gaze, UI, `:core-contracts`, or locked-rule changes):**
   - `VisualVad.kt`: hysteresis burst trigger (`startThreshold = 0.110`, `endThreshold = 0.055`, 3 consecutive active frames with burst peak `>= 0.20`), `preRollFrames = 12`, `minClipPeakEnergy = 0.125`, `warmupFrames = 15` (~0.5 s) after startup/`reset()`/`onFaceLost()`, exact peak-centred `34`-frame window (pad `<34f` AND crop `>34f`), and within-clip brightness-jump quiet discard (`maxClipBrightnessJump = 30f` vs max `17.1` across all 321 real Train+Test clips).
   - `ModeFrameRouter.kt` / `LazarusViewModel.kt` / `MainActivity.kt`: disable V-VAD auto-trigger while `|headYawDeg| > 18°`, and return quietly from `CAPTURING_WORD → LISTENING_LIPS` via `onVadCaptureDiscarded` when an auto capture is discarded.

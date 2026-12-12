@@ -69,7 +69,11 @@ class FaceLandmarkerEngine(
     private val submitted = ConcurrentHashMap<Long, SubmittedFrame>()
     private val mouthExtractor = MouthRoiExtractor()
     private val articulatoryExtractor = ArticulatoryExtractor()
+    private val faceLock = PrimaryFaceLock()
     private val dotFilters = Array(NEUTRAL_DOT_INDICES.size * 2) { OneEuroFilter(minCutoffHz = 2.0, beta = 0.05) }
+    private var consecutiveNoFaceFrames = 0
+    @Volatile private var lastDetectedFaceCount = 0
+    @Volatile private var lastSelectedFaceIdx = -1
 
     // Stats (guarded by statsLatencies)
     private val statsLatencies = ArrayList<Long>(128)
@@ -146,7 +150,7 @@ class FaceLandmarkerEngine(
                     .build(),
             )
             .setRunningMode(RunningMode.LIVE_STREAM)
-            .setNumFaces(1)
+            .setNumFaces(DEFAULT_NUM_FACES)
             .setMinFaceDetectionConfidence(0.5f)
             .setMinFacePresenceConfidence(0.5f)
             .setMinTrackingConfidence(0.5f)
@@ -244,13 +248,47 @@ class FaceLandmarkerEngine(
         runCatching { recordStats(now, latency, frame.width, frame.height) }
         runCatching { adaptGovernor(ts, latency) }
 
-        val faceLandmarks = result.faceLandmarks().firstOrNull()
-        if (faceLandmarks == null || faceLandmarks.size < 468) {
-            articulatoryExtractor.reset()
-            dotFilters.forEach { it.reset() }
+        val allFaces = result.faceLandmarks()
+        val candidates = ArrayList<PrimaryFaceLock.FaceCandidate>(allFaces.size)
+        for (faceIdx in allFaces.indices) {
+            val lms = allFaces[faceIdx]
+            if (lms.size < 468) continue
+            var cMinX = 1f
+            var cMinY = 1f
+            var cMaxX = 0f
+            var cMaxY = 0f
+            for (i in 0 until lms.size) {
+                val lm = lms[i]
+                val x = lm.x()
+                val y = lm.y()
+                if (x < cMinX) cMinX = x
+                if (y < cMinY) cMinY = y
+                if (x > cMaxX) cMaxX = x
+                if (y > cMaxY) cMaxY = y
+            }
+            candidates.add(PrimaryFaceLock.FaceCandidate(faceIdx, cMinX, cMinY, cMaxX, cMaxY))
+        }
+
+        val selection = faceLock.select(candidates)
+        lastDetectedFaceCount = allFaces.size
+        lastSelectedFaceIdx = selection?.index ?: -1
+        if (selection == null) {
+            consecutiveNoFaceFrames++
+            if (consecutiveNoFaceFrames > FACE_LOSS_RESET_FRAMES) {
+                articulatoryExtractor.reset()
+                dotFilters.forEach { it.reset() }
+            }
             onTelemetry(VisionStackProbe.emptyTelemetry(ts))
             return
         }
+        consecutiveNoFaceFrames = 0
+        if (selection.faceSwitched) {
+            articulatoryExtractor.reset()
+            dotFilters.forEach { it.reset() }
+        }
+
+        val selectedIndex = selection.index
+        val faceLandmarks = allFaces[selectedIndex]
 
         val count = faceLandmarks.size
         val xs = FloatArray(count)
@@ -289,19 +327,22 @@ class FaceLandmarkerEngine(
             nineDots[i * 2 + 1] = dotFilters[i * 2 + 1].filter(ts, ys[idx].toDouble()).toFloat()
         }
 
-        // Parse 52 ARKit blendshapes
+        // Parse 52 ARKit blendshapes for the locked face
         val blendMap = HashMap<String, Float>(64)
         val blendOpt = result.faceBlendshapes()
-        if (blendOpt.isPresent && blendOpt.get().isNotEmpty()) {
-            for (cat in blendOpt.get()[0]) {
-                blendMap[cat.categoryName()] = cat.score()
+        if (blendOpt.isPresent) {
+            val faceBlends = blendOpt.get().getOrNull(selectedIndex)
+            if (faceBlends != null) {
+                for (cat in faceBlends) {
+                    blendMap[cat.categoryName()] = cat.score()
+                }
             }
         }
 
-        // Parse 4x4 facial transformation matrix
+        // Parse 4x4 facial transformation matrix for the locked face
         val matrixOpt = result.facialTransformationMatrixes()
-        val transformMatrix = if (matrixOpt.isPresent && matrixOpt.get().isNotEmpty()) {
-            matrixOpt.get()[0]
+        val transformMatrix = if (matrixOpt.isPresent) {
+            matrixOpt.get().getOrNull(selectedIndex)
         } else {
             null
         }
@@ -410,8 +451,8 @@ class FaceLandmarkerEngine(
             val camFps = if (camSpan > 0L) cameraFrames * 1000.0 / camSpan else Double.NaN
             val statsLine = java.lang.String.format(
                 java.util.Locale.US,
-                "face delegate=%s results_per_s=%.1f latency_median_ms=%d latency_p90_ms=%d frame_gap_ms=%d thermal_status=%d battery_temp_c=%.1f camera_fps=%.1f upright_size=%dx%d",
-                delegateName, fps, median, p90, frameGapMs, thermalStatus, batteryTempC, camFps, width, height,
+                "face delegate=%s results_per_s=%.1f latency_median_ms=%d latency_p90_ms=%d frame_gap_ms=%d thermal_status=%d battery_temp_c=%.1f camera_fps=%.1f upright_size=%dx%d num_faces=%d faces=%d/%d",
+                delegateName, fps, median, p90, frameGapMs, thermalStatus, batteryTempC, camFps, width, height, DEFAULT_NUM_FACES, lastDetectedFaceCount, lastSelectedFaceIdx,
             )
             Log.i(TAG, statsLine)
             onStats(
@@ -451,6 +492,8 @@ class FaceLandmarkerEngine(
     companion object {
         const val TAG = "LAZARUS_VISION"
         const val MODEL_ASSET = "models/face_landmarker.task"
+        const val DEFAULT_NUM_FACES = 4
+        private const val FACE_LOSS_RESET_FRAMES = 3
         private const val STALE_FRAME_MS = 2_000L
         private const val ENV_EVERY_MS = 5_000L
         private const val STATS_EVERY_MS = 5_000L

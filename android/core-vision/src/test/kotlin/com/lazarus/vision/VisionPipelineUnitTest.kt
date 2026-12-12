@@ -216,7 +216,14 @@ class VisionPipelineUnitTest {
 
     @Test
     fun faceLossFinalizesCaptureAndResetAbortsWithoutLeakingFrames() {
-        val vad = VisualVad(preRollFrames = 2, startTriggerFrames = 1, minClipFrames = 2, targetPadFrames = 0, warmupFrames = 0)
+        val vad = VisualVad(
+            preRollFrames = 2,
+            startTriggerFrames = 1,
+            minClipFrames = 2,
+            targetPadFrames = 0,
+            warmupFrames = 0,
+            faceLossGraceFrames = 0,
+        )
         assertEquals(VisualVad.VadEvent.SpeechStarted(false), feedFrame(vad, 1, 0.2f))
         feedFrame(vad, 2, 0.3f)
         // Face loss finalizes a long-enough capture; it does not discard it.

@@ -320,6 +320,7 @@ class OfflineTtsManager(context: Context) {
             val expectedMs = (totalFrames * 1000L / sampleRate) + 400L
             val deadline = System.currentTimeMillis() + expectedMs
             while (!released && System.currentTimeMillis() < deadline) {
+                if (track.state != AudioTrack.STATE_INITIALIZED || track.playState != AudioTrack.PLAYSTATE_PLAYING) break
                 if (track.playbackHeadPosition >= totalFrames) break
                 Thread.sleep(25L)
             }
