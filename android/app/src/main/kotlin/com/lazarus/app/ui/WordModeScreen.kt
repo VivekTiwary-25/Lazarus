@@ -225,7 +225,7 @@ fun WordModeScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .fillMaxWidth()
-                                .padding(10.dp),
+                                .padding(horizontal = 6.dp, vertical = 8.dp),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
                             when {

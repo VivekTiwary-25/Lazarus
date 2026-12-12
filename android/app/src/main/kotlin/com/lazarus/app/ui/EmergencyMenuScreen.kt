@@ -436,51 +436,97 @@ private fun GazePill(
         },
     ) {
         // Semantics live on the inner node so they merge into the card's clickable Button node.
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(if (centered) Alignment.Center else Alignment.TopStart)
-                // Reserve room for the overlaid dwell ring (symmetric when centered so the banner stays centered).
-                .padding(start = if (centered) 38.dp else 12.dp, end = 38.dp, top = 12.dp, bottom = 14.dp)
-                .semantics {
-                    contentDescription = contentDesc
-                    if (boundedProgress > 0f) {
-                        progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
-                    }
-                },
-            horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = label,
-                color = LazarusColors.FocusRing,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (detail != null) {
+        if (centered) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.Center)
+                    .padding(horizontal = 36.dp, vertical = 12.dp)
+                    .semantics {
+                        contentDescription = contentDesc
+                        if (boundedProgress > 0f) {
+                            progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
+                        }
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    text = detail,
-                    color = LazarusColors.PrimaryText,
+                    text = label,
+                    color = LazarusColors.FocusRing,
                     fontSize = 15.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    lineHeight = 19.sp,
-                    maxLines = 2,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (cue != null) {
-                Text(cue, color = LazarusColors.SecondaryText, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (showRing) {
+                GazeDwellRing(
+                    progress = boundedProgress,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp),
+                )
             }
-        }
-        if (showRing) {
-            GazeDwellRing(
-                progress = boundedProgress,
+        } else {
+            Column(
                 modifier = Modifier
-                    .align(if (centered) Alignment.CenterEnd else Alignment.TopEnd)
-                    .padding(end = 10.dp, top = if (centered) 0.dp else 10.dp),
-            )
+                    .fillMaxWidth()
+                    .align(Alignment.TopStart)
+                    .padding(start = 9.dp, end = 9.dp, top = 9.dp, bottom = 12.dp)
+                    .semantics {
+                        contentDescription = contentDesc
+                        if (boundedProgress > 0f) {
+                            progressBarRangeInfo = ProgressBarRangeInfo(boundedProgress, 0f..1f)
+                        }
+                    },
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = label,
+                        color = LazarusColors.FocusRing,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (showRing) {
+                        GazeDwellRing(
+                            progress = boundedProgress,
+                            ringSize = 20.dp,
+                        )
+                    }
+                }
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        color = LazarusColors.PrimaryText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 16.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (cue != null) {
+                    Text(
+                        text = cue,
+                        color = LazarusColors.SecondaryText,
+                        fontSize = 11.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
         Box(
             Modifier.align(Alignment.BottomStart)
@@ -491,11 +537,15 @@ private fun GazePill(
     }
 }
 
-/** Crisp 24.dp circular dwell ring (FocusRing arc on a SolidPanel disk), matching Word Mode. */
+/** Crisp circular dwell ring (FocusRing arc on a SolidPanel disk), matching Word Mode. */
 @Composable
-private fun GazeDwellRing(progress: Float, modifier: Modifier = Modifier) {
+private fun GazeDwellRing(
+    progress: Float,
+    modifier: Modifier = Modifier,
+    ringSize: androidx.compose.ui.unit.Dp = 24.dp,
+) {
     val boundedProgress = progress.coerceIn(0f, 1f)
-    Canvas(modifier = modifier.size(24.dp)) {
+    Canvas(modifier = modifier.size(ringSize)) {
         val stroke = 3.dp.toPx()
         val inset = stroke / 2f
         val arcSize = Size(size.width - stroke, size.height - stroke)
