@@ -102,6 +102,7 @@ fun WordModeScreen(
     onOpenSosMenu: () -> Unit,
     onOpenRecorder: () -> Unit,
     modifier: Modifier = Modifier,
+    calibrationContent: (@Composable () -> Unit)? = null,
 ) {
     val lipsOk = uiState.lipsTracked
     val eyesOk = uiState.eyesTracked
@@ -428,13 +429,17 @@ fun WordModeScreen(
         }
         }
         if (uiState.fsmState == LazarusFsmState.CALIBRATING) {
-            GazeCalibrationOverlay(
-                step = uiState.calibrationStep,
-                progress = uiState.calibrationProgress,
-                faceDetected = uiState.faceDetected,
-                onSkip = onSkipCalibration,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (calibrationContent != null) {
+                calibrationContent()
+            } else {
+                GazeCalibrationOverlay(
+                    step = uiState.calibrationStep,
+                    progress = uiState.calibrationProgress,
+                    faceDetected = uiState.faceDetected,
+                    onSkip = onSkipCalibration,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
