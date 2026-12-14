@@ -356,9 +356,12 @@ def launch_boss_session(agent_name, epoch, reason="failover"):
 
     try:
         if util.is_windows():
-            # Visible new console window on Windows
+            # New console window on Windows, opened minimized without taking focus
             CREATE_NEW_CONSOLE = 0x00000010
-            subprocess.Popen(cmd, cwd=str(cwd), env=env, creationflags=CREATE_NEW_CONSOLE)
+            si = subprocess.STARTUPINFO()
+            si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            si.wShowWindow = 7  # SW_SHOWMINNOACTIVE
+            subprocess.Popen(cmd, cwd=str(cwd), env=env, creationflags=CREATE_NEW_CONSOLE, startupinfo=si)
         else:
             # Try a visible terminal emulator on Linux if DISPLAY/WAYLAND_DISPLAY is present
             launched = False

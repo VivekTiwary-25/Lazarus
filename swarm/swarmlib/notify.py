@@ -67,9 +67,8 @@ def notify(title, text):
     if os.environ.get("SWARM_NO_POPUP") == "1":
         return
     try:
-        if util.is_windows():
-            _beep_windows()
-        else:
+        # Windows: toast only, no beep (winsound.Beep ignores the sound scheme and was too intrusive).
+        if not util.is_windows():
             _beep_linux()
     except Exception:
         pass
